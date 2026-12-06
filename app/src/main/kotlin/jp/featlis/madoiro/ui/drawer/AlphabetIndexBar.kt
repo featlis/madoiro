@@ -142,6 +142,10 @@ fun AlphabetIndexBar(
                             if (!change.pressed) {
                                 if (scrubbing) {
                                     haptics?.indexCommit()
+                                } else if (!decided) {
+                                    val tappedBucket = bucketAtY(change.position.y)
+                                    haptics?.indexCommit()
+                                    onSelectBucket(tappedBucket)
                                 }
                                 scrubbedBucket = null
                                 break

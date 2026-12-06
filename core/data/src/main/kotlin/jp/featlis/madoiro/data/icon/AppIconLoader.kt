@@ -66,8 +66,9 @@ class AppIconLoader(
                 val mono = drawable.monochrome
                 if (mono != null) {
                     val mutated = mono.mutate()
+                    val inset = -(sizePx * 0.18f).roundToInt()
                     mutated.colorFilter = PorterDuffColorFilter(resolvedTintArgb, PorterDuff.Mode.SRC_IN)
-                    mutated.setBounds(0, 0, sizePx, sizePx)
+                    mutated.setBounds(inset, inset, sizePx - inset, sizePx - inset)
                     mutated.draw(canvas)
                     return bitmap
                 }

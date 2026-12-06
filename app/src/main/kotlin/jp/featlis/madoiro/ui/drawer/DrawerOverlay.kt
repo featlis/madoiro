@@ -283,7 +283,6 @@ fun DrawerOverlay(
             ) {
                 DrawerIconAction(
                     contentDescription = "ドロワーを閉じる",
-                    tint = bodyInk,
                     accent = accent,
                     animationsEnabled = animationsEnabled,
                     onClick = onClose,
@@ -337,7 +336,6 @@ fun DrawerOverlay(
                     } else {
                         "リスト表示に切り替え"
                     },
-                    tint = bodyInk,
                     accent = accent,
                     animationsEnabled = animationsEnabled,
                     onClick = { onChangeViewMode(nextMode) },
@@ -356,7 +354,6 @@ fun DrawerOverlay(
 
                 DrawerIconAction(
                     contentDescription = "見た目と診断を開く",
-                    tint = bodyInk,
                     accent = accent,
                     animationsEnabled = animationsEnabled,
                     onClick = onOpenControlSheet,
@@ -702,7 +699,6 @@ private fun DrawerGridAppCell(
 @Composable
 private fun DrawerIconAction(
     contentDescription: String,
-    tint: Color,
     accent: Color,
     animationsEnabled: Boolean,
     onClick: () -> Unit,
