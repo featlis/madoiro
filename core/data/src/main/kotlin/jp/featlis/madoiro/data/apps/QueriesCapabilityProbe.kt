@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.os.UserManager
 import jp.featlis.madoiro.domain.model.AppKey
@@ -82,7 +84,12 @@ object QueriesCapabilityProbe {
         )
     }
 
-    fun launchSampleApp(context: Context, sample: LaunchableAppSample): Boolean {
+    fun launchSampleApp(
+        context: Context,
+        sample: LaunchableAppSample,
+        sourceBounds: Rect? = null,
+        activityOptions: Bundle? = null,
+    ): Boolean {
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
         val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
         val targetUser = userManager?.getUserForSerialNumber(sample.appKey.userSerialNumber)
@@ -91,7 +98,7 @@ object QueriesCapabilityProbe {
 
         if (launcherApps != null) {
             try {
-                launcherApps.startMainActivity(component, targetUser, null, null)
+                launcherApps.startMainActivity(component, targetUser, sourceBounds, activityOptions)
                 return true
             } catch (_: Exception) {
                 // Fall back to PackageManager launch intent below.
@@ -102,7 +109,7 @@ object QueriesCapabilityProbe {
             ?: return false
         return try {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(launchIntent)
+            context.startActivity(launchIntent, activityOptions)
             true
         } catch (_: Exception) {
             false

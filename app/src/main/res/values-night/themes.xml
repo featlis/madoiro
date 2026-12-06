@@ -1,5 +1,8 @@
 <resources>
-    <style name="Theme.Madoiro" parent="android:Theme.Material.NoActionBar" />
+    <style name="Theme.Madoiro" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 
     <style name="Theme.Madoiro.SafeMode" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowLightStatusBar">true</item>

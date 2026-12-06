@@ -1,0 +1,113 @@
+package jp.featlis.madoiro.domain.color
+
+import jp.featlis.madoiro.domain.model.AccentPair
+import kotlin.math.cbrt
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+data class Oklab(
+    val l: Double,
+    val a: Double,
+    val b: Double,
+)
+
+object OklabColor {
+
+    private val MORNING_ANCHOR = argbToOklab(0xFFC88A4B.toInt())
+    private val SEA_ANCHOR = argbToOklab(0xFF3D9E86.toInt())
+    private val EVENING_ANCHOR = argbToOklab(0xFFC96C82.toInt())
+
+    fun srgbChannelToLinear(channel01: Double): Double {
+        return if (channel01 <= 0.04045) {
+            channel01 / 12.92
+        } else {
+            ((channel01 + 0.055) / 1.055).pow(2.4)
+        }
+    }
+
+    fun linearChannelToSrgb(linear: Double): Double {
+        val clamped = linear.coerceIn(0.0, 1.0)
+        return if (clamped <= 0.0031308) {
+            12.92 * clamped
+        } else {
+            1.055 * clamped.pow(1.0 / 2.4) - 0.055
+        }
+    }
+
+    fun argbToOklab(argb: Int): Oklab {
+        val r = srgbChannelToLinear(ArgbColor.red(argb) / 255.0)
+        val g = srgbChannelToLinear(ArgbColor.green(argb) / 255.0)
+        val b = srgbChannelToLinear(ArgbColor.blue(argb) / 255.0)
+
+        val l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
+        val m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b
+        val s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b
+
+        val lRoot = cbrt(l)
+        val mRoot = cbrt(m)
+        val sRoot = cbrt(s)
+
+        return Oklab(
+            l = 0.2104542553 * lRoot + 0.7936177850 * mRoot - 0.0040720468 * sRoot,
+            a = 1.9779984951 * lRoot - 2.4285922050 * mRoot + 0.4505937099 * sRoot,
+            b = 0.0259040371 * lRoot + 0.7827717662 * mRoot - 0.8086757660 * sRoot,
+        )
+    }
+
+    fun oklabToArgb(oklab: Oklab, alpha01: Double = 1.0): Int {
+        val lRoot = oklab.l + 0.3963377774 * oklab.a + 0.2158037573 * oklab.b
+        val mRoot = oklab.l - 0.1055613458 * oklab.a - 0.0638541728 * oklab.b
+        val sRoot = oklab.l - 0.0894841775 * oklab.a - 1.2914855480 * oklab.b
+
+        val l = lRoot * lRoot * lRoot
+        val m = mRoot * mRoot * mRoot
+        val s = sRoot * sRoot * sRoot
+
+        val rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+        val gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+        val bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+
+        val r = (linearChannelToSrgb(rLin) * 255.0).roundToInt().coerceIn(0, 255)
+        val g = (linearChannelToSrgb(gLin) * 255.0).roundToInt().coerceIn(0, 255)
+        val b = (linearChannelToSrgb(bLin) * 255.0).roundToInt().coerceIn(0, 255)
+        val a = (alpha01.coerceIn(0.0, 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+        return ArgbColor.argb(a, r, g, b)
+    }
+
+    fun lerpOklab(c1: Int, c2: Int, t: Float): Int {
+        val clampedT = t.coerceIn(0f, 1f).toDouble()
+        if (clampedT <= 0.0) return c1
+        if (clampedT >= 1.0) return c2
+
+        val lab1 = argbToOklab(c1)
+        val lab2 = argbToOklab(c2)
+        val a1 = ArgbColor.alpha(c1) / 255.0
+        val a2 = ArgbColor.alpha(c2) / 255.0
+
+        val interpolated = Oklab(
+            l = lab1.l + (lab2.l - lab1.l) * clampedT,
+            a = lab1.a + (lab2.a - lab1.a) * clampedT,
+            b = lab1.b + (lab2.b - lab1.b) * clampedT,
+        )
+        val alpha = a1 + (a2 - a1) * clampedT
+        return oklabToArgb(interpolated, alpha)
+    }
+
+    fun distanceSquared(c1: Oklab, c2: Oklab): Double {
+        val dl = c1.l - c2.l
+        val da = c1.a - c2.a
+        val db = c1.b - c2.b
+        return dl * dl + da * da + db * db
+    }
+
+    fun snapToAccentPair(wallpaperPrimaryArgb: Int?): AccentPair {
+        if (wallpaperPrimaryArgb == null) return AccentPair.MORNING
+        val target = argbToOklab(wallpaperPrimaryArgb.opaque())
+        val candidates = listOf(
+            AccentPair.MORNING to distanceSquared(target, MORNING_ANCHOR),
+            AccentPair.SEA to distanceSquared(target, SEA_ANCHOR),
+            AccentPair.EVENING to distanceSquared(target, EVENING_ANCHOR),
+        )
+        return candidates.minBy { it.second }.first
+    }
+}
