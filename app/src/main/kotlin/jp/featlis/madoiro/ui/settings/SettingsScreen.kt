@@ -522,7 +522,12 @@ private fun SettingsRootContent(
                     onSelect = { id ->
                         if (id == ContextSettings.CUSTOM_CITY_ID) {
                             customCityEditorOpen = true
-                            onSelectFixedCityId(id)
+                            val hasSavedCustomCity = contextSettings.customCityName != null &&
+                                contextSettings.customLatitude != null &&
+                                contextSettings.customLongitude != null
+                            if (hasSavedCustomCity) {
+                                onSelectFixedCityId(id)
+                            }
                         } else {
                             customCityEditorOpen = false
                             customCityError = null

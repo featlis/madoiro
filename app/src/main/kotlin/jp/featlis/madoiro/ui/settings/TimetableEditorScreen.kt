@@ -1,5 +1,6 @@
 package jp.featlis.madoiro.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +94,13 @@ fun TimetableEditorScreen(
             direction = selectedDirection,
             dayType = selectedDayType,
         )
+    }
+
+    BackHandler(enabled = dialogState != null || showResetConfirm) {
+        when {
+            showResetConfirm -> showResetConfirm = false
+            dialogState != null -> dialogState = null
+        }
     }
 
     val bodyInk = Color(palette.bodyInkArgb)

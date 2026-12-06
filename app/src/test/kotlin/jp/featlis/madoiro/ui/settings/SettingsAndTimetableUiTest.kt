@@ -16,6 +16,7 @@ import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.ContextSettings
+import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.OitaTransferDisplayMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
@@ -156,9 +157,10 @@ class SettingsAndTimetableUiTest {
         composeRule.waitForIdle()
         assertEquals(OitaTransferDisplayMode.ALWAYS_CHRONOLOGICAL, contextSettings.oitaTransferDisplayMode)
 
-        // Custom city form + validation
+        // Custom city form + validation (must NOT overwrite fixedCityId before valid save)
         composeRule.onNodeWithText("カスタム").performScrollTo().performClick()
         composeRule.waitForIdle()
+        assertEquals(FixedCityPresets.DEFAULT_ID, contextSettings.fixedCityId)
 
         composeRule.onNodeWithText("都市名").performScrollTo().performTextReplacement("中津市")
         composeRule.onNodeWithText("緯度 (-90〜90)").performScrollTo().performTextReplacement("999")
@@ -167,12 +169,14 @@ class SettingsAndTimetableUiTest {
         composeRule.waitForIdle()
 
         assertNull(savedCustomCity)
+        assertEquals(FixedCityPresets.DEFAULT_ID, contextSettings.fixedCityId)
         composeRule.onNodeWithText("緯度は -90〜90 の数値で入力してください").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithText("緯度 (-90〜90)").performScrollTo().performTextReplacement("33.598")
         composeRule.onNodeWithText("カスタム都市を保存").performScrollTo().performClick()
         composeRule.waitForIdle()
 
+        assertEquals(ContextSettings.CUSTOM_CITY_ID, contextSettings.fixedCityId)
         assertEquals("中津市", savedCustomCity?.first)
         assertEquals(33.598, savedCustomCity!!.second, 0.0001)
         assertEquals(131.188, savedCustomCity!!.third, 0.0001)

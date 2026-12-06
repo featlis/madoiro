@@ -24,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,7 +118,11 @@ fun HiddenAppsScreen(
                             shape = RoundedCornerShape(MadoiroShapeTokens.TileCorner),
                             border = BorderStroke(1.dp, accent),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    contentDescription = "${app.label}を再表示"
+                                },
                         ) {
                             Text(text = "再表示", fontWeight = FontWeight.Medium)
                         }
