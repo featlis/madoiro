@@ -542,11 +542,6 @@ private fun DiagnosticsTabContent(
     iconCacheMetrics: IconCacheMetrics? = null,
     hiddenApps: List<AppEntry> = emptyList(),
     onUnhideApp: (AppKey) -> Unit = {},
-    contextSettings: ContextSettings = ContextSettings(),
-    onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
-    onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
-    onSelectFixedCityId: (String) -> Unit = {},
-    onSelectTrainAutoPriority: (Boolean) -> Unit = {},
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)

@@ -736,6 +736,7 @@ private fun PortraitHomeLayout(
                 formattedDate = formattedDate,
                 clockStyle = MadoiroTypographyTokens.ClockPortrait,
                 nonAmbientLightAlpha = nonAmbientLightAlpha,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
                 weatherSnapshot = weatherSnapshot,
                 zoneId = zoneId,
                 isAmbient = isAmbient,
@@ -760,7 +761,7 @@ private fun PortraitHomeLayout(
             sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         NextStepLine(
             palette = palette,
@@ -863,6 +864,7 @@ private fun LandscapeHomeLayout(
                 formattedDate = formattedDate,
                 clockStyle = clockStyle,
                 nonAmbientLightAlpha = nonAmbientLightAlpha,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
                 weatherSnapshot = weatherSnapshot,
                 zoneId = zoneId,
                 isAmbient = isAmbient,
@@ -878,7 +880,7 @@ private fun LandscapeHomeLayout(
                 sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             NextStepLine(
                 palette = palette,
@@ -957,6 +959,7 @@ private fun ClockAndDateBlock(
     formattedDate: String,
     clockStyle: TextStyle,
     nonAmbientLightAlpha: Float,
+    nonAmbientUiAlpha: Float,
     weatherSnapshot: WeatherSnapshot?,
     zoneId: ZoneId,
     isAmbient: Boolean,
@@ -993,12 +996,17 @@ private fun ClockAndDateBlock(
             val weatherLine = "${weatherSnapshot.temperatureC.roundToInt()}° ${desc.labelJa}$fallbackSuffix"
             Row(
                 modifier = Modifier
+                    .alpha(nonAmbientUiAlpha)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
                     .clickable(
                         enabled = !isAmbient,
                         role = Role.Button,
                         onClick = onWeatherClick,
                     )
+                    .semantics {
+                        if (isAmbient) disabled()
+                    }
                     .padding(vertical = 2.dp, horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1073,24 +1081,32 @@ private fun NextStepLine(
     isAmbient: Boolean,
     onClick: () -> Unit,
 ) {
-    val lineText = nextStepInfo?.headline ?: "次の一手 · Step 4 で予定・電車と連携"
-    Text(
-        text = lineText,
-        style = MaterialTheme.typography.bodySmall,
-        fontWeight = if (nextStepInfo?.hasOitaTransferTag == true) FontWeight.Medium else FontWeight.Normal,
-        color = Color(palette.secondaryInkArgb),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val lineText = nextStepInfo?.headline ?: "今日の予定・電車を確認"
+    Box(
         modifier = Modifier
+            .fillMaxWidth()
             .alpha(nonAmbientUiAlpha)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
             .clickable(
                 enabled = !isAmbient,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(vertical = 4.dp),
-    )
+            .semantics {
+                if (isAmbient) disabled()
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = lineText,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (nextStepInfo?.hasOitaTransferTag == true) FontWeight.Medium else FontWeight.Normal,
+            color = Color(palette.secondaryInkArgb),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

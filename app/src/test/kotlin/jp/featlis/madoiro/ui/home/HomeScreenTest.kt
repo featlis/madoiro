@@ -149,7 +149,7 @@ class HomeScreenTest {
 
         composeRule.onNodeWithText("08:00").assertIsDisplayed()
         composeRule.onNodeWithText("12月6日（日）").assertIsDisplayed()
-        composeRule.onNodeWithText("次の一手 · Step 4 で予定・電車と連携").assertIsDisplayed()
+        composeRule.onNodeWithText("今日の予定・電車を確認").assertIsDisplayed()
         composeRule.onNodeWithText("よく使うアプリをここに置けます").assertIsDisplayed()
         composeRule.onNodeWithText("アプリを選ぶ").assertIsDisplayed()
         composeRule.onNodeWithText("アプリをさがす").assertIsDisplayed()

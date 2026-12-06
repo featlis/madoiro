@@ -127,7 +127,7 @@ class OpenMeteoWeatherRepository(
             .addQueryParameter("current", "temperature_2m,weather_code")
             .addQueryParameter("daily", "temperature_2m_max,temperature_2m_min")
             .addQueryParameter("hourly", "temperature_2m,precipitation_probability,weather_code")
-            .addQueryParameter("forecast_days", "1")
+            .addQueryParameter("forecast_days", "2")
             .addQueryParameter("timezone", "Asia/Tokyo")
             .build()
 

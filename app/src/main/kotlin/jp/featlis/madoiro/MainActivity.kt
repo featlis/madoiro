@@ -342,6 +342,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(
                 isHomeResumed,
+                todayIsoDate,
                 contextRefreshCounter,
                 contextSettings.weatherLocationMode,
                 contextSettings.fixedCityId,
@@ -649,13 +650,17 @@ class MainActivity : ComponentActivity() {
                     manualTrainDirection = dir
                 },
                 onToggleTempDayType = {
-                    val toggled = if (resolvedDayType == TrainDayType.WEEKDAY) {
-                        TrainDayType.HOLIDAY
-                    } else {
-                        TrainDayType.WEEKDAY
-                    }
                     scope.launch {
-                        settingsStore.setTempDayTypeOverride(todayIsoDate, toggled)
+                        if (isTempDayTypeOverride) {
+                            settingsStore.clearTempDayTypeOverride()
+                        } else {
+                            val toggled = if (resolvedDayType == TrainDayType.WEEKDAY) {
+                                TrainDayType.HOLIDAY
+                            } else {
+                                TrainDayType.WEEKDAY
+                            }
+                            settingsStore.setTempDayTypeOverride(todayIsoDate, toggled)
+                        }
                     }
                 },
                 onToggleDirectOnlyTrain = { directOnly ->
