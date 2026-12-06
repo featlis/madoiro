@@ -6,4 +6,6 @@ data class AppearanceSettings(
     val lightMotion: LightMotion = LightMotion.DRIFT,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.BEPPU_BAY,
     val accentPreference: AccentPreference = AccentPreference.AUTO_WALLPAPER,
+    val monochromeIcons: Boolean = false,
+    val drawerViewMode: DrawerViewMode = DrawerViewMode.LIST,
 )

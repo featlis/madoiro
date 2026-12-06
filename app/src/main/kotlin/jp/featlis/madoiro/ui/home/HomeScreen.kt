@@ -4,17 +4,17 @@ import android.graphics.Rect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,18 +24,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -58,15 +62,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.data.haptics.MadoiroHaptics
+import jp.featlis.madoiro.data.icon.AppIconCache
+import jp.featlis.madoiro.data.icon.AppIconLoader
+import jp.featlis.madoiro.data.icon.IconCacheMetrics
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.AccentPreference
+import jp.featlis.madoiro.domain.model.AppEntry
+import jp.featlis.madoiro.domain.model.AppFilter
+import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.domain.search.IndexBucketResolver
+import jp.featlis.madoiro.ui.drawer.AlphabetIndexBar
+import jp.featlis.madoiro.ui.drawer.AppActionBottomSheet
+import jp.featlis.madoiro.ui.drawer.DrawerOverlay
+import jp.featlis.madoiro.ui.drawer.FavoritesPickerSheet
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.DriftingLightOrbs
 import jp.featlis.madoiro.ui.light.HorizonLightRibbon
@@ -74,11 +91,13 @@ import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.light.clockBacklightGlow
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
+import jp.featlis.madoiro.ui.search.SearchOverlay
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import jp.featlis.madoiro.ui.theme.MadoiroTheme
 import jp.featlis.madoiro.ui.theme.MadoiroTypographyTokens
+import kotlin.math.abs
 
 @Composable
 fun HomeScreen(
@@ -109,6 +128,42 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onPrimaryFavoritesClick: (() -> Unit)? = null,
     onSearchBarClick: (() -> Unit)? = null,
+    favoriteApps: List<AppEntry> = emptyList(),
+    allApps: List<AppEntry> = emptyList(),
+    hiddenApps: List<AppEntry> = emptyList(),
+    iconCache: AppIconCache? = null,
+    iconLoader: AppIconLoader? = null,
+    haptics: MadoiroHaptics? = null,
+    iconCacheMetrics: IconCacheMetrics? = null,
+    isDrawerOpen: Boolean = false,
+    isSearchOpen: Boolean = false,
+    isReorderMode: Boolean = false,
+    isFavoritesPickerOpen: Boolean = false,
+    actionSheetApp: AppEntry? = null,
+    drawerFilter: AppFilter = AppFilter.ALL,
+    drawerInitialBucket: String? = null,
+    snackbarHostState: SnackbarHostState? = null,
+    onOpenDrawer: (String?) -> Unit = {},
+    onCloseDrawer: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onOpenFavoritesPicker: () -> Unit = {},
+    onCloseFavoritesPicker: () -> Unit = {},
+    onSaveFavorites: (List<AppKey>) -> Unit = {},
+    onLaunchApp: (AppEntry, Rect?) -> Unit = { _, _ -> },
+    onLongPressApp: (AppEntry) -> Unit = {},
+    onDismissActionSheet: () -> Unit = {},
+    onToggleFavorite: (AppEntry) -> Unit = {},
+    onEnterReorderMode: () -> Unit = {},
+    onExitReorderMode: () -> Unit = {},
+    onReorderFavorites: (List<AppKey>) -> Unit = {},
+    onHideApp: (AppEntry) -> Unit = {},
+    onUnhideApp: (AppKey) -> Unit = {},
+    onOpenAppInfo: (AppEntry) -> Unit = {},
+    onRequestUninstall: (AppEntry) -> Unit = {},
+    onSelectDrawerViewMode: (DrawerViewMode) -> Unit = {},
+    onSelectDrawerFilter: (AppFilter) -> Unit = {},
+    onSelectMonochromeIcons: (Boolean) -> Unit = {},
 ) {
     val animationsEnabled = !motionEnvironment.isAnimatorDisabled
     val targetNonAmbientLight = if (ambientController.isAmbient) 0f else 1f
@@ -137,7 +192,20 @@ fun HomeScreen(
     val gestureRightPadding = WindowInsets.systemGestures
         .asPaddingValues()
         .calculateRightPadding(layoutDirection)
-    val rightRailWidth = maxOf(20.dp, gestureRightPadding)
+    val navBarBottomPadding = WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
+    val density = LocalDensity.current
+
+    val activeBuckets = remember(allApps) {
+        val present = allApps.asSequence()
+            .filter { !it.isHidden }
+            .map { it.indexBucket }
+            .toHashSet()
+        IndexBucketResolver.ORDERED_BUCKETS.filter { it in present }
+    }
+    val rightRailWidth = maxOf(20.dp, gestureRightPadding) + if (activeBuckets.isNotEmpty()) 28.dp else 0.dp
+    val hasActiveOverlay = isDrawerOpen || isSearchOpen || isControlSheetOpen || isFavoritesPickerOpen || actionSheetApp != null
 
     MadoiroTheme(palette = palette) {
         BoxWithConstraints(
@@ -155,6 +223,32 @@ fun HomeScreen(
                                 }
                             } else if (event.type == PointerEventType.Press) {
                                 ambientController.recordUserActivity()
+                            }
+                        }
+                    }
+                }
+                .pointerInput(hasActiveOverlay, ambientController, navBarBottomPadding) {
+                    val bottomExclusionPx = with(density) { (48.dp + navBarBottomPadding).toPx() }
+                    val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (hasActiveOverlay || ambientController.isInteractionBlocked()) return@awaitEachGesture
+                        // Respect bottom 48dp navigation gesture zone.
+                        if (down.position.y >= size.height - bottomExclusionPx) return@awaitEachGesture
+
+                        var triggered = false
+                        while (!triggered) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: break
+                            if (!change.pressed) break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (dy < -swipeUpThresholdPx && abs(dy) > abs(dx) * 1.2f) {
+                                change.consume()
+                                triggered = true
+                                onOpenDrawer(null)
                             }
                         }
                     }
@@ -191,12 +285,8 @@ fun HomeScreen(
             }
 
             // Layer 3: Main UI inside safeDrawingPadding
-            val favoritesAction = onPrimaryFavoritesClick ?: {
-                onOpenControlSheet(HomeControlTab.DIAGNOSTICS, true)
-            }
-            val searchAction = onSearchBarClick ?: {
-                onOpenControlSheet(HomeControlTab.DIAGNOSTICS, false)
-            }
+            val favoritesAction = onPrimaryFavoritesClick ?: onOpenFavoritesPicker
+            val searchAction = onSearchBarClick ?: onOpenSearch
 
             if (isLandscape) {
                 LandscapeHomeLayout(
@@ -204,12 +294,18 @@ fun HomeScreen(
                     formattedTime = formattedTime,
                     formattedDate = formattedDate,
                     clockStyle = MadoiroTypographyTokens.clockLandscape(availableHeight),
+                    favoriteApps = favoriteApps,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    haptics = haptics,
                     isAmbient = ambientController.isAmbient,
                     allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
                     animationsEnabled = animationsEnabled,
                     nonAmbientLightAlpha = nonAmbientLightAlpha,
                     nonAmbientUiAlpha = nonAmbientUiAlpha,
                     rightRailWidth = rightRailWidth,
+                    isReorderMode = isReorderMode,
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
                             onOpenControlSheet(HomeControlTab.APPEARANCE, false)
@@ -225,18 +321,36 @@ fun HomeScreen(
                             searchAction()
                         }
                     },
+                    onLaunchApp = { app, bounds ->
+                        if (!ambientController.isInteractionBlocked()) {
+                            onLaunchApp(app, bounds)
+                        }
+                    },
+                    onLongPressApp = { app ->
+                        if (!ambientController.isInteractionBlocked()) {
+                            onLongPressApp(app)
+                        }
+                    },
+                    onReorderFavorites = onReorderFavorites,
+                    onExitReorderMode = onExitReorderMode,
                 )
             } else {
                 PortraitHomeLayout(
                     palette = palette,
                     formattedTime = formattedTime,
                     formattedDate = formattedDate,
+                    favoriteApps = favoriteApps,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    haptics = haptics,
                     isAmbient = ambientController.isAmbient,
                     allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
                     animationsEnabled = animationsEnabled,
                     nonAmbientLightAlpha = nonAmbientLightAlpha,
                     nonAmbientUiAlpha = nonAmbientUiAlpha,
                     rightRailWidth = rightRailWidth,
+                    isReorderMode = isReorderMode,
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
                             onOpenControlSheet(HomeControlTab.APPEARANCE, false)
@@ -252,6 +366,80 @@ fun HomeScreen(
                             searchAction()
                         }
                     },
+                    onLaunchApp = { app, bounds ->
+                        if (!ambientController.isInteractionBlocked()) {
+                            onLaunchApp(app, bounds)
+                        }
+                    },
+                    onLongPressApp = { app ->
+                        if (!ambientController.isInteractionBlocked()) {
+                            onLongPressApp(app)
+                        }
+                    },
+                    onReorderFavorites = onReorderFavorites,
+                    onExitReorderMode = onExitReorderMode,
+                )
+            }
+
+            if (!ambientController.isAmbient && !hasActiveOverlay && activeBuckets.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(top = 72.dp, bottom = 72.dp),
+                ) {
+                    AlphabetIndexBar(
+                        activeBuckets = activeBuckets,
+                        palette = palette,
+                        haptics = haptics,
+                        isTouchExplorationEnabled = motionEnvironment.isTouchExplorationEnabled,
+                        onSelectBucket = { bucket ->
+                            if (!ambientController.isInteractionBlocked()) {
+                                onOpenDrawer(bucket)
+                            }
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
+
+            if (isDrawerOpen) {
+                DrawerOverlay(
+                    apps = allApps,
+                    palette = palette,
+                    viewMode = appearanceSettings.drawerViewMode,
+                    filter = drawerFilter,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    haptics = haptics,
+                    animationsEnabled = animationsEnabled,
+                    isTouchExplorationEnabled = motionEnvironment.isTouchExplorationEnabled,
+                    initialBucket = drawerInitialBucket,
+                    onClose = onCloseDrawer,
+                    onOpenSearch = onOpenSearch,
+                    onOpenControlSheet = {
+                        onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                    },
+                    onChangeViewMode = onSelectDrawerViewMode,
+                    onChangeFilter = onSelectDrawerFilter,
+                    onLaunchApp = onLaunchApp,
+                    onLongPressApp = onLongPressApp,
+                )
+            }
+
+            if (isSearchOpen) {
+                SearchOverlay(
+                    apps = allApps,
+                    palette = palette,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    animationsEnabled = animationsEnabled,
+                    allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
+                    onClose = onCloseSearch,
+                    onLaunchApp = onLaunchApp,
+                    onLongPressApp = onLongPressApp,
                 )
             }
 
@@ -270,6 +458,7 @@ fun HomeScreen(
                     onSelectLightMotion = onSelectLightMotion,
                     onSelectBackgroundStyle = onSelectBackgroundStyle,
                     onSelectAccentPreference = onSelectAccentPreference,
+                    onSelectMonochromeIcons = onSelectMonochromeIcons,
                     onEnterAmbientPreview = {
                         onCloseControlSheet()
                         ambientController.enterAmbientNow()
@@ -280,7 +469,97 @@ fun HomeScreen(
                     onLaunchSampleApp = onLaunchSampleApp,
                     onOpenSafeMode = onOpenSafeMode,
                     onTriggerTestCrash = onTriggerTestCrash,
+                    iconCacheMetrics = iconCacheMetrics,
+                    hiddenApps = hiddenApps,
+                    onUnhideApp = onUnhideApp,
                 )
+            }
+
+            if (isFavoritesPickerOpen) {
+                FavoritesPickerSheet(
+                    apps = allApps,
+                    initialSelectedKeys = favoriteApps.map { it.appKey },
+                    palette = palette,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    onDismiss = onCloseFavoritesPicker,
+                    onSave = { keys ->
+                        onSaveFavorites(keys)
+                        onCloseFavoritesPicker()
+                    },
+                )
+            }
+
+            if (actionSheetApp != null) {
+                AppActionBottomSheet(
+                    app = actionSheetApp,
+                    palette = palette,
+                    monochromeIcons = appearanceSettings.monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    animationsEnabled = animationsEnabled,
+                    onDismiss = onDismissActionSheet,
+                    onToggleFavorite = {
+                        onToggleFavorite(actionSheetApp)
+                        onDismissActionSheet()
+                    },
+                    onEnterReorderMode = {
+                        onDismissActionSheet()
+                        onEnterReorderMode()
+                    },
+                    onHideApp = {
+                        onHideApp(actionSheetApp)
+                        onDismissActionSheet()
+                    },
+                    onOpenAppInfo = {
+                        onOpenAppInfo(actionSheetApp)
+                        onDismissActionSheet()
+                    },
+                    onRequestUninstall = {
+                        onRequestUninstall(actionSheetApp)
+                        onDismissActionSheet()
+                    },
+                )
+            }
+
+            if (snackbarHostState != null) {
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .safeDrawingPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                ) { data ->
+                    val actionLabel = data.visuals.actionLabel
+                    Snackbar(
+                        shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                        containerColor = Color(palette.cardSurfaceArgb),
+                        contentColor = Color(palette.bodyInkArgb),
+                        action = if (actionLabel != null) {
+                            {
+                                TextButton(
+                                    onClick = { data.performAction() },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(
+                                        text = actionLabel,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(palette.accentArgb),
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    ) {
+                        Text(
+                            text = data.visuals.message,
+                            fontWeight = FontWeight.Normal,
+                            color = Color(palette.bodyInkArgb),
+                        )
+                    }
+                }
             }
         }
     }
@@ -291,15 +570,25 @@ private fun PortraitHomeLayout(
     palette: ResolvedScenePalette,
     formattedTime: String,
     formattedDate: String,
+    favoriteApps: List<AppEntry>,
+    monochromeIcons: Boolean,
+    iconCache: AppIconCache?,
+    iconLoader: AppIconLoader?,
+    haptics: MadoiroHaptics?,
     isAmbient: Boolean,
     allowInfiniteAnimations: Boolean,
     animationsEnabled: Boolean,
     nonAmbientLightAlpha: Float,
     nonAmbientUiAlpha: Float,
     rightRailWidth: Dp,
+    isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
+    onLaunchApp: (AppEntry, Rect?) -> Unit,
+    onLongPressApp: (AppEntry) -> Unit,
+    onReorderFavorites: (List<AppKey>) -> Unit,
+    onExitReorderMode: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -344,15 +633,37 @@ private fun PortraitHomeLayout(
             nonAmbientUiAlpha = nonAmbientUiAlpha,
         )
 
-        Spacer(modifier = Modifier.weight(1f))
-
-        EmptyFavoritesGuideCard(
-            palette = palette,
-            isAmbient = isAmbient,
-            animationsEnabled = animationsEnabled,
-            nonAmbientUiAlpha = nonAmbientUiAlpha,
-            onChooseApps = onFavoritesCtaClick,
-        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                FavoritesSection(
+                    favorites = favoriteApps,
+                    palette = palette,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    haptics = haptics,
+                    isAmbient = isAmbient,
+                    animationsEnabled = animationsEnabled,
+                    nonAmbientUiAlpha = nonAmbientUiAlpha,
+                    isReorderMode = isReorderMode,
+                    onChooseApps = onFavoritesCtaClick,
+                    onLaunchApp = onLaunchApp,
+                    onLongPressApp = onLongPressApp,
+                    onReorderFavorites = onReorderFavorites,
+                    onExitReorderMode = onExitReorderMode,
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -372,15 +683,25 @@ private fun LandscapeHomeLayout(
     formattedTime: String,
     formattedDate: String,
     clockStyle: TextStyle,
+    favoriteApps: List<AppEntry>,
+    monochromeIcons: Boolean,
+    iconCache: AppIconCache?,
+    iconLoader: AppIconLoader?,
+    haptics: MadoiroHaptics?,
     isAmbient: Boolean,
     allowInfiniteAnimations: Boolean,
     animationsEnabled: Boolean,
     nonAmbientLightAlpha: Float,
     nonAmbientUiAlpha: Float,
     rightRailWidth: Dp,
+    isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
+    onLaunchApp: (AppEntry, Rect?) -> Unit,
+    onLongPressApp: (AppEntry) -> Unit,
+    onReorderFavorites: (List<AppKey>) -> Unit,
+    onExitReorderMode: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -449,12 +770,22 @@ private fun LandscapeHomeLayout(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    EmptyFavoritesGuideCard(
+                    FavoritesSection(
+                        favorites = favoriteApps,
                         palette = palette,
+                        monochromeIcons = monochromeIcons,
+                        iconCache = iconCache,
+                        iconLoader = iconLoader,
+                        haptics = haptics,
                         isAmbient = isAmbient,
                         animationsEnabled = animationsEnabled,
                         nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        isReorderMode = isReorderMode,
                         onChooseApps = onFavoritesCtaClick,
+                        onLaunchApp = onLaunchApp,
+                        onLongPressApp = onLongPressApp,
+                        onReorderFavorites = onReorderFavorites,
+                        onExitReorderMode = onExitReorderMode,
                     )
 
                     SearchEntryBar(
@@ -559,101 +890,6 @@ private fun NextStepLine(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.alpha(nonAmbientUiAlpha),
     )
-}
-
-@Composable
-private fun EmptyFavoritesGuideCard(
-    palette: ResolvedScenePalette,
-    isAmbient: Boolean,
-    animationsEnabled: Boolean,
-    nonAmbientUiAlpha: Float,
-    onChooseApps: () -> Unit,
-) {
-    val cardColor = Color(palette.cardSurfaceArgb).copy(alpha = palette.cardAlpha)
-    val borderColor = Color(palette.secondaryInkArgb).copy(alpha = 0.22f)
-    val bodyInk = Color(palette.bodyInkArgb)
-    val secondaryInk = Color(palette.secondaryInkArgb)
-    val accent = Color(palette.accentArgb)
-    val onAccent = Color(palette.onAccentArgb)
-
-    val buttonInteraction = remember { MutableInteractionSource() }
-    val buttonRipple = remember(onAccent, animationsEnabled) {
-        LightRippleIndication(
-            color = onAccent,
-            bounded = true,
-            animationsEnabled = animationsEnabled,
-        )
-    }
-
-    Surface(
-        shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(nonAmbientUiAlpha)
-            .coloredGlowShadow(
-                glowColor = accent.copy(alpha = 0.24f),
-                cornerRadius = MadoiroShapeTokens.CardCorner,
-                elevation = 8.dp,
-            ),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "よく使うアプリをここに置けます",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Medium,
-                color = bodyInk,
-            )
-            Text(
-                text = "1タップで開くアプリを5件ほど並べるのがおすすめです",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Normal,
-                color = secondaryInk,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Surface(
-                shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
-                color = accent,
-                contentColor = onAccent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(MadoiroShapeTokens.CardCorner))
-                    .clickable(
-                        enabled = !isAmbient,
-                        interactionSource = buttonInteraction,
-                        indication = buttonRipple,
-                        role = Role.Button,
-                        onClick = onChooseApps,
-                    )
-                    .semantics {
-                        if (isAmbient) disabled()
-                    },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = MadoiroIcons.PlusIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "アプリを選ぶ",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

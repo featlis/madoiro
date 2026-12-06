@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.SceneMode
@@ -56,6 +57,8 @@ class UserSettingsStoreTest {
         store.setLightMotion(LightMotion.STATIC)
         store.setBackgroundStyle(BackgroundStyle.WALLPAPER_PHOTO)
         store.setAccentPreference(AccentPreference.SEA)
+        store.setMonochromeIcons(true)
+        store.setDrawerViewMode(DrawerViewMode.GRID)
 
         val updated = store.appearanceSettings.first()
         assertEquals(SceneMode.EVENING, updated.sceneMode)
@@ -63,5 +66,7 @@ class UserSettingsStoreTest {
         assertEquals(LightMotion.STATIC, updated.lightMotion)
         assertEquals(BackgroundStyle.WALLPAPER_PHOTO, updated.backgroundStyle)
         assertEquals(AccentPreference.SEA, updated.accentPreference)
+        assertEquals(true, updated.monochromeIcons)
+        assertEquals(DrawerViewMode.GRID, updated.drawerViewMode)
     }
 }

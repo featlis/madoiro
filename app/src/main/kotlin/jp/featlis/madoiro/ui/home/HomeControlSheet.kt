@@ -55,8 +55,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.data.icon.IconCacheMetrics
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.AccentPreference
+import jp.featlis.madoiro.domain.model.AppEntry
+import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
@@ -98,6 +101,10 @@ fun HomeControlSheet(
     onLaunchSampleApp: (LaunchableAppSample, Rect?) -> Unit,
     onOpenSafeMode: () -> Unit,
     onTriggerTestCrash: () -> Unit,
+    onSelectMonochromeIcons: (Boolean) -> Unit = {},
+    iconCacheMetrics: IconCacheMetrics? = null,
+    hiddenApps: List<AppEntry> = emptyList(),
+    onUnhideApp: (AppKey) -> Unit = {},
 ) {
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
 
@@ -214,6 +221,7 @@ fun HomeControlSheet(
                                     onSelectLightMotion = onSelectLightMotion,
                                     onSelectBackgroundStyle = onSelectBackgroundStyle,
                                     onSelectAccentPreference = onSelectAccentPreference,
+                                    onSelectMonochromeIcons = onSelectMonochromeIcons,
                                     onEnterAmbientPreview = onEnterAmbientPreview,
                                 )
                             }
@@ -224,6 +232,9 @@ fun HomeControlSheet(
                                     probeResult = probeResult,
                                     isDebug = isDebug,
                                     openedFromFavoritesGuide = openedFromFavoritesGuide,
+                                    iconCacheMetrics = iconCacheMetrics,
+                                    hiddenApps = hiddenApps,
+                                    onUnhideApp = onUnhideApp,
                                     onRequestDefaultHome = onRequestDefaultHome,
                                     onOpenHomeSettings = onOpenHomeSettings,
                                     onRefreshProbe = onRefreshProbe,
@@ -251,6 +262,7 @@ private fun AppearanceTabContent(
     onSelectLightMotion: (LightMotion) -> Unit,
     onSelectBackgroundStyle: (BackgroundStyle) -> Unit,
     onSelectAccentPreference: (AccentPreference) -> Unit,
+    onSelectMonochromeIcons: (Boolean) -> Unit,
     onEnterAmbientPreview: () -> Unit,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
@@ -364,6 +376,17 @@ private fun AppearanceTabContent(
         onSelect = onSelectAccentPreference,
     )
 
+    OptionChipGroup(
+        title = "外部アイコンのモノクロ統一",
+        palette = palette,
+        options = listOf(
+            false to "オフ",
+            true to "オン",
+        ),
+        selected = settings.monochromeIcons,
+        onSelect = onSelectMonochromeIcons,
+    )
+
     Button(
         onClick = onEnterAmbientPreview,
         shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
@@ -453,6 +476,9 @@ private fun DiagnosticsTabContent(
     onLaunchSampleApp: (LaunchableAppSample, Rect?) -> Unit,
     onOpenSafeMode: () -> Unit,
     onTriggerTestCrash: () -> Unit,
+    iconCacheMetrics: IconCacheMetrics? = null,
+    hiddenApps: List<AppEntry> = emptyList(),
+    onUnhideApp: (AppKey) -> Unit = {},
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -642,6 +668,92 @@ private fun DiagnosticsTabContent(
                                     color = secondaryInk,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (iconCacheMetrics != null) {
+        Surface(
+            shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+            color = secondaryInk.copy(alpha = 0.06f),
+            border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "アイコンキャッシュ計測",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = bodyInk,
+                )
+                val hitPct = String.format(Locale.US, "%.1f%%", iconCacheMetrics.hitRate * 100f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(secondaryInk.copy(alpha = 0.08f), RoundedCornerShape(MadoiroShapeTokens.TileCorner))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    DiagnosticRow("ヒット率", "$hitPct (${iconCacheMetrics.hits}/${iconCacheMetrics.hits + iconCacheMetrics.misses})", bodyInk, secondaryInk)
+                    DiagnosticRow("使用容量", "${iconCacheMetrics.usedKb} / ${iconCacheMetrics.maxKb} KB", bodyInk, secondaryInk)
+                    DiagnosticRow("退避回数", "${iconCacheMetrics.evictions} 回", bodyInk, secondaryInk)
+                    DiagnosticRow("読込遅延 P50 / P95", "${iconCacheMetrics.loadP50Ms} ms / ${iconCacheMetrics.loadP95Ms} ms", bodyInk, secondaryInk)
+                }
+            }
+        }
+    }
+
+    if (hiddenApps.isNotEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+            color = secondaryInk.copy(alpha = 0.06f),
+            border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.22f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "非表示アプリ（${hiddenApps.size} 件）",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = bodyInk,
+                )
+                hiddenApps.forEach { app ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = bodyInk,
+                            )
+                            Text(
+                                text = app.appKey.packageName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = secondaryInk,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onUnhideApp(app.appKey) },
+                            shape = RoundedCornerShape(MadoiroShapeTokens.TileCorner),
+                            border = BorderStroke(1.dp, accent),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(text = "再表示", fontWeight = FontWeight.Medium)
                         }
                     }
                 }

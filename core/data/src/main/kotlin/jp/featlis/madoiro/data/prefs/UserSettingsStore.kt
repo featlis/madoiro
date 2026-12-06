@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -11,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.SceneMode
@@ -45,6 +47,8 @@ class UserSettingsStore(
                 lightMotion = parseEnum(prefs[KEY_LIGHT_MOTION], LightMotion.DRIFT),
                 backgroundStyle = parseEnum(prefs[KEY_BACKGROUND_STYLE], BackgroundStyle.BEPPU_BAY),
                 accentPreference = parseEnum(prefs[KEY_ACCENT_PREFERENCE], AccentPreference.AUTO_WALLPAPER),
+                monochromeIcons = prefs[KEY_MONOCHROME_ICONS] ?: false,
+                drawerViewMode = parseEnum(prefs[KEY_DRAWER_VIEW_MODE], DrawerViewMode.LIST),
             )
         }
 
@@ -68,6 +72,14 @@ class UserSettingsStore(
         dataStore.edit { prefs -> prefs[KEY_ACCENT_PREFERENCE] = preference.name }
     }
 
+    suspend fun setMonochromeIcons(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_MONOCHROME_ICONS] = enabled }
+    }
+
+    suspend fun setDrawerViewMode(mode: DrawerViewMode) {
+        dataStore.edit { prefs -> prefs[KEY_DRAWER_VIEW_MODE] = mode.name }
+    }
+
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {
         if (raw.isNullOrBlank()) return fallback
         return enumValues<T>().firstOrNull { it.name == raw } ?: fallback
@@ -79,6 +91,8 @@ class UserSettingsStore(
         private val KEY_LIGHT_MOTION = stringPreferencesKey("light_motion")
         private val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")
         private val KEY_ACCENT_PREFERENCE = stringPreferencesKey("accent_preference")
+        private val KEY_MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons")
+        private val KEY_DRAWER_VIEW_MODE = stringPreferencesKey("drawer_view_mode")
 
         fun create(context: Context): UserSettingsStore {
             return UserSettingsStore(context.applicationContext.madoiroSettingsDataStore)
