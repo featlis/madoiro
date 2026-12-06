@@ -48,9 +48,9 @@ fun DefaultLauncherGuideScreen(
     onOpenHomeSettings: () -> Unit,
     onRefreshProbe: () -> Unit,
     onLaunchSampleApp: (LaunchableAppSample) -> Unit,
+    modifier: Modifier = Modifier,
     onOpenSafeMode: () -> Unit = {},
     onTriggerTestCrash: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier.fillMaxSize(),

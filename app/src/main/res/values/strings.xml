@@ -1,3 +1,9 @@
 <resources>
     <string name="app_name">Madoiro（窓色）</string>
+    <string name="safe_mode_title">Madoiro セーフモード</string>
+    <string name="safe_mode_description">短時間に連続した終了または復旧確認のため、最小構成のセーフモードで起動しました。ここから標準ホームアプリへ戻すか、Madoiro の設定とキャッシュを初期化できます（端末内の他アプリは消えません）。</string>
+    <string name="safe_mode_restore_home">標準ホームアプリへ戻す</string>
+    <string name="safe_mode_reset_and_restart">設定とデータをリセットして再起動</string>
+    <string name="safe_mode_copy_crash_log">直前のクラッシュログをコピー</string>
+    <string name="safe_mode_crash_log_label">直前のクラッシュログ</string>
 </resources>
