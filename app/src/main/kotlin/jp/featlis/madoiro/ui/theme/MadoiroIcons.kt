@@ -229,6 +229,29 @@ object MadoiroIcons {
         }.build()
     }
 
+    val BackArrowIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "BackArrowIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(19f, 11f)
+                horizontalLineTo(7.83f)
+                lineTo(12.71f, 6.12f)
+                lineTo(11.3f, 4.71f)
+                lineTo(4.0f, 12.0f)
+                lineTo(11.3f, 19.29f)
+                lineTo(12.71f, 17.88f)
+                lineTo(7.83f, 13f)
+                horizontalLineTo(19f)
+                close()
+            }
+        }.build()
+    }
+
     val ListViewIcon: ImageVector by lazy {
         ImageVector.Builder(
             name = "ListViewIcon",

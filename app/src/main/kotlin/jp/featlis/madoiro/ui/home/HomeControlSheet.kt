@@ -114,6 +114,7 @@ fun HomeControlSheet(
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
     onSelectFixedCityId: (String) -> Unit = {},
     onSelectTrainAutoPriority: (Boolean) -> Unit = {},
+    onOpenSettings: (() -> Unit)? = null,
 ) {
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
 
@@ -232,6 +233,14 @@ fun HomeControlSheet(
                                     onSelectAccentPreference = onSelectAccentPreference,
                                     onSelectMonochromeIcons = onSelectMonochromeIcons,
                                     onEnterAmbientPreview = onEnterAmbientPreview,
+                                    onOpenSettings = if (onOpenSettings != null) {
+                                        {
+                                            onDismiss()
+                                            onOpenSettings()
+                                        }
+                                    } else {
+                                        null
+                                    },
                                     contextSettings = contextSettings,
                                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
@@ -278,6 +287,7 @@ private fun AppearanceTabContent(
     onSelectAccentPreference: (AccentPreference) -> Unit,
     onSelectMonochromeIcons: (Boolean) -> Unit,
     onEnterAmbientPreview: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
     contextSettings: ContextSettings,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
@@ -430,6 +440,24 @@ private fun AppearanceTabContent(
         )
     }
 
+    if (onOpenSettings != null) {
+        OutlinedButton(
+            onClick = onOpenSettings,
+            shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+            border = BorderStroke(1.dp, accent),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+        ) {
+            Text(
+                text = "すべての設定を開く",
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+
     OptionChipGroup(
         title = "下スワイプ動作",
         palette = palette,
@@ -556,7 +584,7 @@ private fun DiagnosticsTabContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
-                text = "お気に入りアプリの登録・並び替えは Step 2 で追加されます。下の起動確認サンプルから起動動作をテストできます。",
+                text = "お気に入りはホームの「アプリを選ぶ」または設定の「アプリ管理」からいつでも登録・並び替えできます。下の起動確認サンプルから起動動作もテストできます。",
                 style = MaterialTheme.typography.bodySmall,
                 color = bodyInk,
                 modifier = Modifier.padding(12.dp),

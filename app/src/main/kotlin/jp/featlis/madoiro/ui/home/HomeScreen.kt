@@ -84,6 +84,7 @@ import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.NextStepInfo
+import jp.featlis.madoiro.domain.model.OitaTransferDisplayMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
@@ -108,6 +109,8 @@ import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.light.clockBacklightGlow
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
 import jp.featlis.madoiro.ui.search.SearchOverlay
+import jp.featlis.madoiro.ui.settings.SettingsScreen
+import jp.featlis.madoiro.ui.settings.SettingsSubScreen
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
@@ -212,6 +215,17 @@ fun HomeScreen(
     onSelectFixedCityId: (String) -> Unit = {},
     onSelectTrainAutoPriority: (Boolean) -> Unit = {},
     zoneId: ZoneId = ZoneId.systemDefault(),
+    isSettingsOpen: Boolean = false,
+    settingsSubScreen: SettingsSubScreen = SettingsSubScreen.ROOT,
+    onOpenSettings: (() -> Unit)? = null,
+    onCloseSettings: () -> Unit = {},
+    onSelectSettingsSubScreen: (SettingsSubScreen) -> Unit = {},
+    onSaveCustomCity: (String, Double, Double) -> Unit = { _, _, _ -> },
+    onSelectOitaTransferDisplayMode: (OitaTransferDisplayMode) -> Unit = {},
+    onAddUserTrain: (TrainDirection, TrainDayType, Int, Int?, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateTrain: (TrainSchedule) -> Unit = {},
+    onDeleteTrain: (TrainSchedule) -> Unit = {},
+    onResetTrainPreset: (TrainDirection, TrainDayType) -> Unit = { _, _ -> },
 ) {
     val animationsEnabled = !motionEnvironment.isAnimatorDisabled
     val targetNonAmbientLight = if (ambientController.isAmbient) 0f else 1f
@@ -258,6 +272,7 @@ fun HomeScreen(
     val rightRailWidth = maxOf(20.dp, gestureRightPadding) + if (activeBuckets.isNotEmpty()) 28.dp else 0.dp
     val hasActiveOverlay = isDrawerOpen ||
         isSearchOpen ||
+        isSettingsOpen ||
         isControlSheetOpen ||
         isFavoritesPickerOpen ||
         isNextStepDetailOpen ||
@@ -366,6 +381,13 @@ fun HomeScreen(
             // Layer 3: Main UI inside safeDrawingPadding
             val favoritesAction = onPrimaryFavoritesClick ?: onOpenFavoritesPicker
             val searchAction = onSearchBarClick ?: onOpenSearch
+            val tuneAction: () -> Unit = {
+                if (onOpenSettings != null) {
+                    onOpenSettings()
+                } else {
+                    onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                }
+            }
 
             if (isLandscape) {
                 LandscapeHomeLayout(
@@ -390,7 +412,7 @@ fun HomeScreen(
                     isReorderMode = isReorderMode,
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
-                            onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                            tuneAction()
                         }
                     },
                     onOpenNextStepDetail = {
@@ -443,7 +465,7 @@ fun HomeScreen(
                     isReorderMode = isReorderMode,
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
-                            onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                            tuneAction()
                         }
                     },
                     onOpenNextStepDetail = {
@@ -514,7 +536,7 @@ fun HomeScreen(
                     onClose = onCloseDrawer,
                     onOpenSearch = onOpenSearch,
                     onOpenControlSheet = {
-                        onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                        tuneAction()
                     },
                     onChangeViewMode = onSelectDrawerViewMode,
                     onChangeFilter = onSelectDrawerFilter,
@@ -535,6 +557,60 @@ fun HomeScreen(
                     onClose = onCloseSearch,
                     onLaunchApp = onLaunchApp,
                     onLongPressApp = onLongPressApp,
+                )
+            }
+
+            if (isSettingsOpen) {
+                SettingsScreen(
+                    palette = palette,
+                    formattedTime = formattedTime,
+                    subScreen = settingsSubScreen,
+                    appearanceSettings = appearanceSettings,
+                    contextSettings = contextSettings,
+                    trainSchedules = trainSchedules,
+                    trainMetadata = trainMetadata,
+                    favoriteApps = favoriteApps,
+                    hiddenApps = hiddenApps,
+                    probeResult = probeResult,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    iconCacheMetrics = iconCacheMetrics,
+                    isDebug = isDebug,
+                    animationsEnabled = animationsEnabled,
+                    onClose = onCloseSettings,
+                    onSelectSubScreen = onSelectSettingsSubScreen,
+                    onSelectSceneMode = onSelectSceneMode,
+                    onSelectLightIntensity = onSelectLightIntensity,
+                    onSelectLightMotion = onSelectLightMotion,
+                    onSelectBackgroundStyle = onSelectBackgroundStyle,
+                    onSelectAccentPreference = onSelectAccentPreference,
+                    onSelectMonochromeIcons = onSelectMonochromeIcons,
+                    onEnterAmbientPreview = {
+                        onCloseSettings()
+                        ambientController.enterAmbientNow()
+                    },
+                    onSelectWeatherLocationMode = onSelectWeatherLocationMode,
+                    onSelectFixedCityId = onSelectFixedCityId,
+                    onSaveCustomCity = onSaveCustomCity,
+                    onOpenOpenMeteoAttribution = onOpenOpenMeteoAttribution,
+                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
+                    onSelectOitaTransferDisplayMode = onSelectOitaTransferDisplayMode,
+                    onAddUserTrain = onAddUserTrain,
+                    onUpdateTrain = onUpdateTrain,
+                    onDeleteTrain = onDeleteTrain,
+                    onResetTrainPreset = onResetTrainPreset,
+                    onSelectSwipeDownAction = onSelectSwipeDownAction,
+                    onSelectDrawerViewMode = onSelectDrawerViewMode,
+                    onOpenFavoritesPicker = onOpenFavoritesPicker,
+                    onReorderFavorites = onReorderFavorites,
+                    onToggleFavorite = onToggleFavorite,
+                    onUnhideApp = onUnhideApp,
+                    onRequestDefaultHome = onRequestDefaultHome,
+                    onOpenHomeSettings = onOpenHomeSettings,
+                    onRefreshProbe = onRefreshProbe,
+                    onLaunchSampleApp = onLaunchSampleApp,
+                    onOpenSafeMode = onOpenSafeMode,
+                    onTriggerTestCrash = onTriggerTestCrash,
                 )
             }
 
@@ -572,6 +648,7 @@ fun HomeScreen(
                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                     onSelectFixedCityId = onSelectFixedCityId,
                     onSelectTrainAutoPriority = onSelectTrainAutoPriority,
+                    onOpenSettings = onOpenSettings,
                 )
             }
 

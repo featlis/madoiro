@@ -79,6 +79,7 @@ import jp.featlis.madoiro.ui.home.HomeControlTab
 import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.home.rememberAmbientStateController
 import jp.featlis.madoiro.ui.light.rememberMotionEnvironment
+import jp.featlis.madoiro.ui.settings.SettingsSubScreen
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -97,6 +98,8 @@ class MainActivity : ComponentActivity() {
     private var openedFromFavoritesGuide by mutableStateOf(false)
     private var isDrawerOpen by mutableStateOf(false)
     private var isSearchOpen by mutableStateOf(false)
+    private var isSettingsOpen by mutableStateOf(false)
+    private var settingsSubScreen by mutableStateOf(SettingsSubScreen.ROOT)
     private var isReorderMode by mutableStateOf(false)
     private var isFavoritesPickerOpen by mutableStateOf(false)
     private var actionSheetApp by mutableStateOf<AppEntry?>(null)
@@ -202,7 +205,7 @@ class MainActivity : ComponentActivity() {
             iconCache.invalidatePackage(pkg)
         }
         trainPresetSeeder = TrainPresetSeeder(database, settingsStore)
-        trainScheduleRepository = TrainScheduleRepository(database)
+        trainScheduleRepository = TrainScheduleRepository(database, trainPresetSeeder)
         weatherRepository = OpenMeteoWeatherRepository.create(applicationContext)
         coarseLocationProvider = CoarseLocationProvider(applicationContext)
         calendarRepository = CalendarEventRepository(applicationContext)
@@ -307,6 +310,7 @@ class MainActivity : ComponentActivity() {
             val hasOverlay = isControlSheetOpen ||
                 isDrawerOpen ||
                 isSearchOpen ||
+                isSettingsOpen ||
                 isFavoritesPickerOpen ||
                 isNextStepDetailOpen ||
                 actionSheetApp != null ||
@@ -434,7 +438,7 @@ class MainActivity : ComponentActivity() {
             }
 
             // 5-level Back navigation priority:
-            // 1. Action/Picker/Detail/Control sheet -> 2. Search -> 3. Drawer -> 4. (Step 4 Settings) -> 5. Home root.
+            // 1. Action/Picker/Detail/Control sheet -> 2. Search -> 3. Drawer -> 4. Settings -> 5. Home root.
             BackHandler(enabled = true) {
                 when {
                     actionSheetApp != null -> actionSheetApp = null
@@ -443,6 +447,13 @@ class MainActivity : ComponentActivity() {
                     isControlSheetOpen -> isControlSheetOpen = false
                     isSearchOpen -> isSearchOpen = false
                     isDrawerOpen -> isDrawerOpen = false
+                    isSettingsOpen -> {
+                        if (settingsSubScreen != SettingsSubScreen.ROOT) {
+                            settingsSubScreen = SettingsSubScreen.ROOT
+                        } else {
+                            isSettingsOpen = false
+                        }
+                    }
                     isReorderMode -> isReorderMode = false
                     // Launcher root home does not exit on system Back.
                 }
@@ -458,6 +469,8 @@ class MainActivity : ComponentActivity() {
             val cacheMetrics = remember(
                 isControlSheetOpen,
                 controlSheetTab,
+                isSettingsOpen,
+                settingsSubScreen,
                 allApps,
                 appearanceSettings.monochromeIcons,
             ) {
@@ -727,6 +740,55 @@ class MainActivity : ComponentActivity() {
                     scope.launch { settingsStore.setTrainAutoPriority(enabled) }
                 },
                 zoneId = zoneId,
+                isSettingsOpen = isSettingsOpen,
+                settingsSubScreen = settingsSubScreen,
+                onOpenSettings = {
+                    isDrawerOpen = false
+                    isSearchOpen = false
+                    isControlSheetOpen = false
+                    settingsSubScreen = SettingsSubScreen.ROOT
+                    isSettingsOpen = true
+                },
+                onCloseSettings = {
+                    isSettingsOpen = false
+                    settingsSubScreen = SettingsSubScreen.ROOT
+                },
+                onSelectSettingsSubScreen = { sub ->
+                    settingsSubScreen = sub
+                },
+                onSaveCustomCity = { name, lat, lon ->
+                    scope.launch {
+                        settingsStore.setCustomCity(name, lat, lon)
+                        contextRefreshCounter++
+                    }
+                },
+                onSelectOitaTransferDisplayMode = { mode ->
+                    scope.launch { settingsStore.setOitaTransferDisplayMode(mode) }
+                },
+                onAddUserTrain = { direction, dayType, depMin, arrMin, dest, trainType, requiresTransfer ->
+                    scope.launch {
+                        trainScheduleRepository.addUserTrain(
+                            direction = direction,
+                            dayType = dayType,
+                            departureMinutes = depMin,
+                            arrivalMinutes = arrMin,
+                            destination = dest,
+                            trainType = trainType,
+                            requiresTransferAtOita = requiresTransfer,
+                        )
+                    }
+                },
+                onUpdateTrain = { schedule ->
+                    scope.launch { trainScheduleRepository.updateTrain(schedule) }
+                },
+                onDeleteTrain = { schedule ->
+                    scope.launch { trainScheduleRepository.deleteTrain(schedule) }
+                },
+                onResetTrainPreset = { direction, dayType ->
+                    scope.launch {
+                        trainScheduleRepository.resetPreset(applicationContext, direction, dayType)
+                    }
+                },
             )
         }
     }
@@ -740,6 +802,8 @@ class MainActivity : ComponentActivity() {
         isControlSheetOpen = false
         isSearchOpen = false
         isDrawerOpen = false
+        isSettingsOpen = false
+        settingsSubScreen = SettingsSubScreen.ROOT
         isReorderMode = false
         drawerInitialBucket = null
         wakeTriggerCounter++
