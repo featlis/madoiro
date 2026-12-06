@@ -138,7 +138,7 @@ private fun ScreenHeader() {
         Text(
             text = "Madoiro（窓色）",
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.Medium,
             color = PrimaryInk,
         )
         Text(
@@ -171,7 +171,7 @@ private fun DefaultHomeStatusCard(
             Text(
                 text = "標準ホームアプリの状態",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = PrimaryInk,
             )
             Text(
@@ -202,7 +202,7 @@ private fun DefaultHomeStatusCard(
                 ) {
                     Text(
                         text = "標準ホームアプリへ戻す（設定を開く）",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             } else {
@@ -220,7 +220,7 @@ private fun DefaultHomeStatusCard(
                 ) {
                     Text(
                         text = "Madoiro をホームに設定する",
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
@@ -247,7 +247,7 @@ private fun QueriesProbeCard(
             Text(
                 text = "Step 0 <queries> 実測診断",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = PrimaryInk,
             )
 
@@ -382,7 +382,7 @@ private fun DebugSafeModeCard(
             Text(
                 text = "デバッグ用 セーフモード検証",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 color = PrimaryInk,
             )
             OutlinedButton(
