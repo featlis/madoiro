@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,19 +68,34 @@ import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.icon.IconCacheMetrics
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
+import jp.featlis.madoiro.domain.context.NextStepRuleEngine
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.CalendarReadResult
+import jp.featlis.madoiro.domain.model.ContextSettings
+import jp.featlis.madoiro.domain.model.DirectionDecision
+import jp.featlis.madoiro.domain.model.DirectionDecisionSource
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
+import jp.featlis.madoiro.domain.model.NextStepInfo
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.domain.model.SwipeDownAction
+import jp.featlis.madoiro.domain.model.TrainDayType
+import jp.featlis.madoiro.domain.model.TrainDirection
+import jp.featlis.madoiro.domain.model.TrainMetadata
+import jp.featlis.madoiro.domain.model.TrainSchedule
+import jp.featlis.madoiro.domain.model.WeatherLocationMode
+import jp.featlis.madoiro.domain.model.WeatherSnapshot
+import jp.featlis.madoiro.domain.model.WmoWeatherCode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
+import jp.featlis.madoiro.ui.detail.NextStepDetailSheet
 import jp.featlis.madoiro.ui.drawer.AlphabetIndexBar
 import jp.featlis.madoiro.ui.drawer.AppActionBottomSheet
 import jp.featlis.madoiro.ui.drawer.DrawerOverlay
@@ -97,7 +113,9 @@ import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import jp.featlis.madoiro.ui.theme.MadoiroTheme
 import jp.featlis.madoiro.ui.theme.MadoiroTypographyTokens
+import java.time.ZoneId
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
@@ -164,6 +182,36 @@ fun HomeScreen(
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit = {},
     onSelectDrawerFilter: (AppFilter) -> Unit = {},
     onSelectMonochromeIcons: (Boolean) -> Unit = {},
+    contextSettings: ContextSettings = ContextSettings(),
+    weatherSnapshot: WeatherSnapshot? = null,
+    nextStepInfo: NextStepInfo? = null,
+    nowMillis: Long = 0L,
+    nowMinuteOfDay: Int = 0,
+    calendarResult: CalendarReadResult = CalendarReadResult.PermissionDenied,
+    directionDecision: DirectionDecision = DirectionDecision(
+        TrainDirection.BEPPU_TO_TAKAJO,
+        DirectionDecisionSource.TIME_FALLBACK,
+    ),
+    dayType: TrainDayType = TrainDayType.WEEKDAY,
+    isTempDayTypeOverride: Boolean = false,
+    directOnlyTrainFilter: Boolean = false,
+    trainSchedules: List<TrainSchedule> = emptyList(),
+    trainMetadata: TrainMetadata? = null,
+    isNextStepDetailOpen: Boolean = false,
+    isRefreshingWeather: Boolean = false,
+    onOpenNextStepDetail: () -> Unit = {},
+    onCloseNextStepDetail: () -> Unit = {},
+    onSelectTrainDirection: (TrainDirection?) -> Unit = {},
+    onToggleTempDayType: () -> Unit = {},
+    onToggleDirectOnlyTrain: (Boolean) -> Unit = {},
+    onRefreshWeather: () -> Unit = {},
+    onRequestCalendarPermission: () -> Unit = {},
+    onOpenOpenMeteoAttribution: () -> Unit = {},
+    onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
+    onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
+    onSelectFixedCityId: (String) -> Unit = {},
+    onSelectTrainAutoPriority: (Boolean) -> Unit = {},
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     val animationsEnabled = !motionEnvironment.isAnimatorDisabled
     val targetNonAmbientLight = if (ambientController.isAmbient) 0f else 1f
@@ -195,6 +243,9 @@ fun HomeScreen(
     val navBarBottomPadding = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
+    val statusBarTopPadding = WindowInsets.statusBars
+        .asPaddingValues()
+        .calculateTopPadding()
     val density = LocalDensity.current
 
     val activeBuckets = remember(allApps) {
@@ -205,7 +256,12 @@ fun HomeScreen(
         IndexBucketResolver.ORDERED_BUCKETS.filter { it in present }
     }
     val rightRailWidth = maxOf(20.dp, gestureRightPadding) + if (activeBuckets.isNotEmpty()) 28.dp else 0.dp
-    val hasActiveOverlay = isDrawerOpen || isSearchOpen || isControlSheetOpen || isFavoritesPickerOpen || actionSheetApp != null
+    val hasActiveOverlay = isDrawerOpen ||
+        isSearchOpen ||
+        isControlSheetOpen ||
+        isFavoritesPickerOpen ||
+        isNextStepDetailOpen ||
+        actionSheetApp != null
 
     MadoiroTheme(palette = palette) {
         BoxWithConstraints(
@@ -227,14 +283,23 @@ fun HomeScreen(
                         }
                     }
                 }
-                .pointerInput(hasActiveOverlay, ambientController, navBarBottomPadding) {
+                .pointerInput(
+                    hasActiveOverlay,
+                    ambientController,
+                    navBarBottomPadding,
+                    statusBarTopPadding,
+                    contextSettings.swipeDownAction,
+                ) {
                     val bottomExclusionPx = with(density) { (48.dp + navBarBottomPadding).toPx() }
-                    val swipeUpThresholdPx = with(density) { 48.dp.toPx() }
+                    val topExclusionPx = with(density) { (48.dp + statusBarTopPadding).toPx() }
+                    val swipeThresholdPx = with(density) { 48.dp.toPx() }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (hasActiveOverlay || ambientController.isInteractionBlocked()) return@awaitEachGesture
-                        // Respect bottom 48dp navigation gesture zone.
-                        if (down.position.y >= size.height - bottomExclusionPx) return@awaitEachGesture
+
+                        val allowUp = down.position.y < size.height - bottomExclusionPx
+                        val allowDown = down.position.y > topExclusionPx
+                        if (!allowUp && !allowDown) return@awaitEachGesture
 
                         var triggered = false
                         while (!triggered) {
@@ -245,10 +310,24 @@ fun HomeScreen(
                             if (!change.pressed) break
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
-                            if (dy < -swipeUpThresholdPx && abs(dy) > abs(dx) * 1.2f) {
+                            if (allowUp && dy < -swipeThresholdPx && abs(dy) > abs(dx) * 1.2f) {
                                 change.consume()
                                 triggered = true
                                 onOpenDrawer(null)
+                            } else if (allowDown && dy > swipeThresholdPx && abs(dy) > abs(dx) * 1.2f) {
+                                when (contextSettings.swipeDownAction) {
+                                    SwipeDownAction.NEXT_STEP_DETAIL -> {
+                                        change.consume()
+                                        triggered = true
+                                        onOpenNextStepDetail()
+                                    }
+                                    SwipeDownAction.SEARCH -> {
+                                        change.consume()
+                                        triggered = true
+                                        onOpenSearch()
+                                    }
+                                    SwipeDownAction.DISABLED -> Unit
+                                }
                             }
                         }
                     }
@@ -294,6 +373,9 @@ fun HomeScreen(
                     formattedTime = formattedTime,
                     formattedDate = formattedDate,
                     clockStyle = MadoiroTypographyTokens.clockLandscape(availableHeight),
+                    weatherSnapshot = weatherSnapshot,
+                    nextStepInfo = nextStepInfo,
+                    zoneId = zoneId,
                     favoriteApps = favoriteApps,
                     monochromeIcons = appearanceSettings.monochromeIcons,
                     iconCache = iconCache,
@@ -309,6 +391,11 @@ fun HomeScreen(
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
                             onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                        }
+                    },
+                    onOpenNextStepDetail = {
+                        if (!ambientController.isInteractionBlocked()) {
+                            onOpenNextStepDetail()
                         }
                     },
                     onFavoritesCtaClick = {
@@ -339,6 +426,9 @@ fun HomeScreen(
                     palette = palette,
                     formattedTime = formattedTime,
                     formattedDate = formattedDate,
+                    weatherSnapshot = weatherSnapshot,
+                    nextStepInfo = nextStepInfo,
+                    zoneId = zoneId,
                     favoriteApps = favoriteApps,
                     monochromeIcons = appearanceSettings.monochromeIcons,
                     iconCache = iconCache,
@@ -354,6 +444,11 @@ fun HomeScreen(
                     onOpenControlSheet = {
                         if (!ambientController.isInteractionBlocked()) {
                             onOpenControlSheet(HomeControlTab.APPEARANCE, false)
+                        }
+                    },
+                    onOpenNextStepDetail = {
+                        if (!ambientController.isInteractionBlocked()) {
+                            onOpenNextStepDetail()
                         }
                     },
                     onFavoritesCtaClick = {
@@ -472,6 +567,36 @@ fun HomeScreen(
                     iconCacheMetrics = iconCacheMetrics,
                     hiddenApps = hiddenApps,
                     onUnhideApp = onUnhideApp,
+                    contextSettings = contextSettings,
+                    onSelectSwipeDownAction = onSelectSwipeDownAction,
+                    onSelectWeatherLocationMode = onSelectWeatherLocationMode,
+                    onSelectFixedCityId = onSelectFixedCityId,
+                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
+                )
+            }
+
+            if (isNextStepDetailOpen) {
+                NextStepDetailSheet(
+                    palette = palette,
+                    nowMillis = nowMillis,
+                    nowMinuteOfDay = nowMinuteOfDay,
+                    calendarResult = calendarResult,
+                    directionDecision = directionDecision,
+                    dayType = dayType,
+                    isTempDayTypeOverride = isTempDayTypeOverride,
+                    directOnlyFilter = directOnlyTrainFilter,
+                    allSchedules = trainSchedules,
+                    trainMetadata = trainMetadata,
+                    weatherSnapshot = weatherSnapshot,
+                    isRefreshingWeather = isRefreshingWeather,
+                    onDismiss = onCloseNextStepDetail,
+                    onSelectDirection = onSelectTrainDirection,
+                    onToggleTempDayType = onToggleTempDayType,
+                    onToggleDirectOnly = onToggleDirectOnlyTrain,
+                    onRefreshWeather = onRefreshWeather,
+                    onRequestCalendarPermission = onRequestCalendarPermission,
+                    onOpenOpenMeteoAttribution = onOpenOpenMeteoAttribution,
+                    zoneId = zoneId,
                 )
             }
 
@@ -570,6 +695,9 @@ private fun PortraitHomeLayout(
     palette: ResolvedScenePalette,
     formattedTime: String,
     formattedDate: String,
+    weatherSnapshot: WeatherSnapshot?,
+    nextStepInfo: NextStepInfo?,
+    zoneId: ZoneId,
     favoriteApps: List<AppEntry>,
     monochromeIcons: Boolean,
     iconCache: AppIconCache?,
@@ -583,6 +711,7 @@ private fun PortraitHomeLayout(
     rightRailWidth: Dp,
     isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
+    onOpenNextStepDetail: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
     onLaunchApp: (AppEntry, Rect?) -> Unit,
@@ -607,6 +736,11 @@ private fun PortraitHomeLayout(
                 formattedDate = formattedDate,
                 clockStyle = MadoiroTypographyTokens.ClockPortrait,
                 nonAmbientLightAlpha = nonAmbientLightAlpha,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
+                weatherSnapshot = weatherSnapshot,
+                zoneId = zoneId,
+                isAmbient = isAmbient,
+                onWeatherClick = onOpenNextStepDetail,
                 modifier = Modifier.weight(1f),
             )
             TuneSheetButton(
@@ -624,13 +758,17 @@ private fun PortraitHomeLayout(
             palette = palette,
             isAmbient = isAmbient,
             allowInfiniteAnimations = allowInfiniteAnimations,
+            sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         NextStepLine(
             palette = palette,
             nonAmbientUiAlpha = nonAmbientUiAlpha,
+            nextStepInfo = nextStepInfo,
+            isAmbient = isAmbient,
+            onClick = onOpenNextStepDetail,
         )
 
         Box(
@@ -683,6 +821,9 @@ private fun LandscapeHomeLayout(
     formattedTime: String,
     formattedDate: String,
     clockStyle: TextStyle,
+    weatherSnapshot: WeatherSnapshot?,
+    nextStepInfo: NextStepInfo?,
+    zoneId: ZoneId,
     favoriteApps: List<AppEntry>,
     monochromeIcons: Boolean,
     iconCache: AppIconCache?,
@@ -696,6 +837,7 @@ private fun LandscapeHomeLayout(
     rightRailWidth: Dp,
     isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
+    onOpenNextStepDetail: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
     onLaunchApp: (AppEntry, Rect?) -> Unit,
@@ -722,6 +864,11 @@ private fun LandscapeHomeLayout(
                 formattedDate = formattedDate,
                 clockStyle = clockStyle,
                 nonAmbientLightAlpha = nonAmbientLightAlpha,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
+                weatherSnapshot = weatherSnapshot,
+                zoneId = zoneId,
+                isAmbient = isAmbient,
+                onWeatherClick = onOpenNextStepDetail,
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -730,13 +877,17 @@ private fun LandscapeHomeLayout(
                 palette = palette,
                 isAmbient = isAmbient,
                 allowInfiniteAnimations = allowInfiniteAnimations,
+                sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(2.dp))
 
             NextStepLine(
                 palette = palette,
                 nonAmbientUiAlpha = nonAmbientUiAlpha,
+                nextStepInfo = nextStepInfo,
+                isAmbient = isAmbient,
+                onClick = onOpenNextStepDetail,
             )
         }
 
@@ -808,6 +959,11 @@ private fun ClockAndDateBlock(
     formattedDate: String,
     clockStyle: TextStyle,
     nonAmbientLightAlpha: Float,
+    nonAmbientUiAlpha: Float,
+    weatherSnapshot: WeatherSnapshot?,
+    zoneId: ZoneId,
+    isAmbient: Boolean,
+    onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -830,6 +986,46 @@ private fun ClockAndDateBlock(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (weatherSnapshot != null) {
+            val desc = WmoWeatherCode.describe(weatherSnapshot.weatherCode)
+            val fallbackSuffix = if (weatherSnapshot.isFromCacheFallback) {
+                " · ${NextStepRuleEngine.formatEpochHhMm(weatherSnapshot.fetchedAtMs, zoneId)}"
+            } else {
+                ""
+            }
+            val weatherLine = "${weatherSnapshot.temperatureC.roundToInt()}° ${desc.labelJa}$fallbackSuffix"
+            Row(
+                modifier = Modifier
+                    .alpha(nonAmbientUiAlpha)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
+                    .clickable(
+                        enabled = !isAmbient,
+                        role = Role.Button,
+                        onClick = onWeatherClick,
+                    )
+                    .semantics {
+                        if (isAmbient) disabled()
+                    }
+                    .padding(vertical = 2.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = MadoiroIcons.weatherIcon(desc.iconKind),
+                    contentDescription = desc.labelJa,
+                    tint = Color(palette.secondaryInkArgb),
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = weatherLine,
+                    style = MadoiroTypographyTokens.DateHeader,
+                    color = Color(palette.secondaryInkArgb),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -881,15 +1077,36 @@ private fun TuneSheetButton(
 private fun NextStepLine(
     palette: ResolvedScenePalette,
     nonAmbientUiAlpha: Float,
+    nextStepInfo: NextStepInfo?,
+    isAmbient: Boolean,
+    onClick: () -> Unit,
 ) {
-    Text(
-        text = "次の一手 · Step 4 で予定・電車と連携",
-        style = MaterialTheme.typography.bodySmall,
-        color = Color(palette.secondaryInkArgb),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.alpha(nonAmbientUiAlpha),
-    )
+    val lineText = nextStepInfo?.headline ?: "今日の予定・電車を確認"
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(nonAmbientUiAlpha)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
+            .clickable(
+                enabled = !isAmbient,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                if (isAmbient) disabled()
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = lineText,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (nextStepInfo?.hasOitaTransferTag == true) FontWeight.Medium else FontWeight.Normal,
+            color = Color(palette.secondaryInkArgb),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable

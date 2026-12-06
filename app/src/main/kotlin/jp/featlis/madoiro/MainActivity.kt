@@ -1,5 +1,6 @@
 package jp.featlis.madoiro
 
+import android.Manifest
 import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,6 +10,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,10 +38,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import jp.featlis.madoiro.data.apps.AppLauncherExecutor
 import jp.featlis.madoiro.data.apps.DefaultHomeChecker
 import jp.featlis.madoiro.data.apps.LauncherAppsRepository
 import jp.featlis.madoiro.data.apps.QueriesCapabilityProbe
+import jp.featlis.madoiro.data.calendar.CalendarEventRepository
 import jp.featlis.madoiro.data.db.AddFavoriteResult
 import jp.featlis.madoiro.data.db.AppStateRepository
 import jp.featlis.madoiro.data.db.MadoiroDatabase
@@ -47,15 +51,28 @@ import jp.featlis.madoiro.data.haptics.MadoiroHaptics
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.prefs.UserSettingsStore
+import jp.featlis.madoiro.data.timetable.JpHolidayAssetLoader
+import jp.featlis.madoiro.data.timetable.TrainPresetSeeder
+import jp.featlis.madoiro.data.timetable.TrainScheduleRepository
 import jp.featlis.madoiro.data.wallpaper.WallpaperToneRepository
+import jp.featlis.madoiro.data.weather.CoarseLocationProvider
+import jp.featlis.madoiro.data.weather.OpenMeteoWeatherRepository
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.color.WallpaperBackdropSample
+import jp.featlis.madoiro.domain.context.NextStepRuleEngine
+import jp.featlis.madoiro.domain.context.TrainDirectionResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.CalendarReadResult
+import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
+import jp.featlis.madoiro.domain.model.TrainDayType
+import jp.featlis.madoiro.domain.model.TrainDirection
+import jp.featlis.madoiro.domain.model.WeatherLocationMode
+import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.recovery.CrashLoopGuard
 import jp.featlis.madoiro.recovery.SafeModeActivity
 import jp.featlis.madoiro.ui.home.HomeControlTab
@@ -64,6 +81,7 @@ import jp.featlis.madoiro.ui.home.rememberAmbientStateController
 import jp.featlis.madoiro.ui.light.rememberMotionEnvironment
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -86,10 +104,25 @@ class MainActivity : ComponentActivity() {
     private var drawerInitialBucket by mutableStateOf<String?>(null)
     private var wakeTriggerCounter by mutableIntStateOf(0)
 
+    private var isNextStepDetailOpen by mutableStateOf(false)
+    private var manualTrainDirection by mutableStateOf<TrainDirection?>(null)
+    private var directOnlyTrainFilter by mutableStateOf(false)
+    private var coarseCoordinates by mutableStateOf<Pair<Double, Double>?>(null)
+    private var calendarResult by mutableStateOf<CalendarReadResult>(CalendarReadResult.PermissionDenied)
+    private var liveWeatherSnapshot by mutableStateOf<WeatherSnapshot?>(null)
+    private var isRefreshingWeather by mutableStateOf(false)
+    private var contextRefreshCounter by mutableIntStateOf(0)
+
+    private lateinit var database: MadoiroDatabase
     private lateinit var settingsStore: UserSettingsStore
     private lateinit var wallpaperToneRepository: WallpaperToneRepository
     private lateinit var appStateRepository: AppStateRepository
     private lateinit var launcherAppsRepository: LauncherAppsRepository
+    private lateinit var trainPresetSeeder: TrainPresetSeeder
+    private lateinit var trainScheduleRepository: TrainScheduleRepository
+    private lateinit var weatherRepository: OpenMeteoWeatherRepository
+    private lateinit var coarseLocationProvider: CoarseLocationProvider
+    private lateinit var calendarRepository: CalendarEventRepository
     private lateinit var iconCache: AppIconCache
     private lateinit var iconLoader: AppIconLoader
     private lateinit var haptics: MadoiroHaptics
@@ -119,6 +152,25 @@ class MainActivity : ComponentActivity() {
         refreshProbe()
     }
 
+    private val coarseLocationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        lifecycleScope.launch {
+            if (granted) {
+                settingsStore.setWeatherLocationMode(WeatherLocationMode.CURRENT_LOCATION)
+            } else {
+                settingsStore.setWeatherLocationMode(WeatherLocationMode.FIXED_CITY)
+            }
+            contextRefreshCounter++
+        }
+    }
+
+    private val readCalendarPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        contextRefreshCounter++
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -139,15 +191,21 @@ class MainActivity : ComponentActivity() {
             ),
         )
 
+        database = MadoiroDatabase.getInstance(applicationContext)
         settingsStore = UserSettingsStore.create(applicationContext)
         wallpaperToneRepository = WallpaperToneRepository(applicationContext)
         val madoiroApp = application as? MadoiroApplication
         iconCache = madoiroApp?.appIconCache ?: AppIconCache().also { madoiroApp?.appIconCache = it }
         iconLoader = AppIconLoader(applicationContext)
-        appStateRepository = AppStateRepository(MadoiroDatabase.getInstance(applicationContext))
+        appStateRepository = AppStateRepository(database)
         launcherAppsRepository = LauncherAppsRepository(applicationContext) { pkg ->
             iconCache.invalidatePackage(pkg)
         }
+        trainPresetSeeder = TrainPresetSeeder(database, settingsStore)
+        trainScheduleRepository = TrainScheduleRepository(database)
+        weatherRepository = OpenMeteoWeatherRepository.create(applicationContext)
+        coarseLocationProvider = CoarseLocationProvider(applicationContext)
+        calendarRepository = CalendarEventRepository(applicationContext)
         haptics = MadoiroHaptics(applicationContext)
 
         lifecycle.addObserver(
@@ -177,6 +235,19 @@ class MainActivity : ComponentActivity() {
             val appearanceSettings by settingsStore.appearanceSettings.collectAsState(
                 initial = AppearanceSettings(),
             )
+            val contextSettings by settingsStore.contextSettings.collectAsState(
+                initial = ContextSettings(),
+            )
+            val trainMetadata by settingsStore.trainMetadata.collectAsState(initial = null)
+            val tempDayTypeOverride by settingsStore.tempDayTypeOverride.collectAsState(initial = null)
+            val trainSchedules by trainScheduleRepository.schedules.collectAsState(initial = emptyList())
+            val cachedWeather by remember {
+                weatherRepository.observeCachedWeather()
+            }.collectAsState(initial = null)
+            val holidayCalendar = remember {
+                JpHolidayAssetLoader.loadFromAssets(applicationContext)
+            }
+
             val rawApps by launcherAppsRepository.apps.collectAsState()
             val favoriteEntities by appStateRepository.favorites.collectAsState(initial = emptyList())
             val hiddenEntities by appStateRepository.hiddenApps.collectAsState(initial = emptyList())
@@ -237,6 +308,7 @@ class MainActivity : ComponentActivity() {
                 isDrawerOpen ||
                 isSearchOpen ||
                 isFavoritesPickerOpen ||
+                isNextStepDetailOpen ||
                 actionSheetApp != null ||
                 isReorderMode
             val ambientController = rememberAmbientStateController(
@@ -250,12 +322,124 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(Unit) {
+                trainPresetSeeder.seedIfNeeded(applicationContext)
+            }
+
+            val zoneId = remember { ZoneId.systemDefault() }
+            val todayIsoDate = remember(currentDateTime) {
+                currentDateTime.toLocalDate().toString()
+            }
+            val nowMillis = remember(currentDateTime) {
+                currentDateTime.atZone(zoneId).toInstant().toEpochMilli()
+            }
+
+            LaunchedEffect(todayIsoDate, tempDayTypeOverride) {
+                if (tempDayTypeOverride != null && tempDayTypeOverride!!.isoDate != todayIsoDate) {
+                    settingsStore.clearTempDayTypeOverride()
+                }
+            }
+
+            LaunchedEffect(
+                isHomeResumed,
+                todayIsoDate,
+                contextRefreshCounter,
+                contextSettings.weatherLocationMode,
+                contextSettings.fixedCityId,
+                contextSettings.customLatitude,
+                contextSettings.customLongitude,
+            ) {
+                if (!isHomeResumed) return@LaunchedEffect
+                calendarResult = calendarRepository.loadTodayAndTomorrowEvents(zoneId = zoneId)
+                val coords = if (coarseLocationProvider.hasPermission()) {
+                    coarseLocationProvider.getCoarseCoordinates()
+                } else {
+                    null
+                }
+                coarseCoordinates = coords
+
+                val fixedCity = contextSettings.resolveFixedCity()
+                val (targetLat, targetLon, targetLabel) = if (
+                    contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
+                    coords != null
+                ) {
+                    Triple(coords.first, coords.second, "現在地")
+                } else {
+                    Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
+                }
+                liveWeatherSnapshot = weatherRepository.getWeather(
+                    latitude = targetLat,
+                    longitude = targetLon,
+                    locationLabel = targetLabel,
+                    forceManual = false,
+                )
+            }
+
+            val effectiveWeather = liveWeatherSnapshot ?: cachedWeather
+            val isTempDayTypeOverride = tempDayTypeOverride?.isoDate == todayIsoDate
+            val resolvedDayType = remember(
+                todayIsoDate,
+                currentDateTime,
+                tempDayTypeOverride,
+                holidayCalendar,
+            ) {
+                holidayCalendar.resolveDayType(
+                    isoDate = todayIsoDate,
+                    dayOfWeekIso = currentDateTime.dayOfWeek.value,
+                    tempOverrideDate = tempDayTypeOverride?.isoDate,
+                    tempOverrideDayType = tempDayTypeOverride?.dayType,
+                )
+            }
+            val directionDecision = remember(
+                minuteOfDay,
+                manualTrainDirection,
+                coarseCoordinates,
+            ) {
+                TrainDirectionResolver.resolve(
+                    minuteOfDay = minuteOfDay,
+                    manualDirection = manualTrainDirection,
+                    currentLat = coarseCoordinates?.first,
+                    currentLon = coarseCoordinates?.second,
+                )
+            }
+            val calendarEventsPair = remember(calendarResult) {
+                when (val res = calendarResult) {
+                    CalendarReadResult.PermissionDenied -> emptyList<jp.featlis.madoiro.domain.model.CalendarEventItem>() to emptyList()
+                    is CalendarReadResult.Events -> res.todayEvents to res.tomorrowEvents
+                }
+            }
+            val nextStepInfo = remember(
+                nowMillis,
+                minuteOfDay,
+                resolvedDayType,
+                directionDecision,
+                calendarEventsPair,
+                trainSchedules,
+                contextSettings.trainAutoPriority,
+                contextSettings.oitaTransferDisplayMode,
+                zoneId,
+            ) {
+                NextStepRuleEngine.evaluate(
+                    nowMillis = nowMillis,
+                    nowMinuteOfDay = minuteOfDay,
+                    dayType = resolvedDayType,
+                    directionDecision = directionDecision,
+                    todayEvents = calendarEventsPair.first,
+                    tomorrowEvents = calendarEventsPair.second,
+                    allSchedules = trainSchedules,
+                    trainAutoPriority = contextSettings.trainAutoPriority,
+                    oitaTransferDisplayMode = contextSettings.oitaTransferDisplayMode,
+                    zoneId = zoneId,
+                )
+            }
+
             // 5-level Back navigation priority:
-            // 1. Action/Picker/Control sheet -> 2. Search -> 3. Drawer -> 4. (Step 4 Settings) -> 5. Home root.
+            // 1. Action/Picker/Detail/Control sheet -> 2. Search -> 3. Drawer -> 4. (Step 4 Settings) -> 5. Home root.
             BackHandler(enabled = true) {
                 when {
                     actionSheetApp != null -> actionSheetApp = null
                     isFavoritesPickerOpen -> isFavoritesPickerOpen = false
+                    isNextStepDetailOpen -> isNextStepDetailOpen = false
                     isControlSheetOpen -> isControlSheetOpen = false
                     isSearchOpen -> isSearchOpen = false
                     isDrawerOpen -> isDrawerOpen = false
@@ -441,6 +625,108 @@ class MainActivity : ComponentActivity() {
                 onSelectDrawerFilter = { filter ->
                     drawerFilter = filter
                 },
+                contextSettings = contextSettings,
+                weatherSnapshot = effectiveWeather,
+                nextStepInfo = nextStepInfo,
+                nowMillis = nowMillis,
+                nowMinuteOfDay = minuteOfDay,
+                calendarResult = calendarResult,
+                directionDecision = directionDecision,
+                dayType = resolvedDayType,
+                isTempDayTypeOverride = isTempDayTypeOverride,
+                directOnlyTrainFilter = directOnlyTrainFilter,
+                trainSchedules = trainSchedules,
+                trainMetadata = trainMetadata,
+                isNextStepDetailOpen = isNextStepDetailOpen,
+                isRefreshingWeather = isRefreshingWeather,
+                onOpenNextStepDetail = {
+                    isNextStepDetailOpen = true
+                    contextRefreshCounter++
+                },
+                onCloseNextStepDetail = {
+                    isNextStepDetailOpen = false
+                },
+                onSelectTrainDirection = { dir ->
+                    manualTrainDirection = dir
+                },
+                onToggleTempDayType = {
+                    scope.launch {
+                        if (isTempDayTypeOverride) {
+                            settingsStore.clearTempDayTypeOverride()
+                        } else {
+                            val toggled = if (resolvedDayType == TrainDayType.WEEKDAY) {
+                                TrainDayType.HOLIDAY
+                            } else {
+                                TrainDayType.WEEKDAY
+                            }
+                            settingsStore.setTempDayTypeOverride(todayIsoDate, toggled)
+                        }
+                    }
+                },
+                onToggleDirectOnlyTrain = { directOnly ->
+                    directOnlyTrainFilter = directOnly
+                },
+                onRefreshWeather = {
+                    scope.launch {
+                        isRefreshingWeather = true
+                        try {
+                            val coords = if (coarseLocationProvider.hasPermission()) {
+                                coarseLocationProvider.getCoarseCoordinates()
+                            } else {
+                                null
+                            }
+                            coarseCoordinates = coords
+                            val fixedCity = contextSettings.resolveFixedCity()
+                            val (targetLat, targetLon, targetLabel) = if (
+                                contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
+                                coords != null
+                            ) {
+                                Triple(coords.first, coords.second, "現在地")
+                            } else {
+                                Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
+                            }
+                            liveWeatherSnapshot = weatherRepository.getWeather(
+                                latitude = targetLat,
+                                longitude = targetLon,
+                                locationLabel = targetLabel,
+                                forceManual = true,
+                            )
+                        } finally {
+                            isRefreshingWeather = false
+                        }
+                    }
+                },
+                onRequestCalendarPermission = {
+                    readCalendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                },
+                onOpenOpenMeteoAttribution = {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/")))
+                    }
+                },
+                onSelectSwipeDownAction = { action ->
+                    scope.launch { settingsStore.setSwipeDownAction(action) }
+                },
+                onSelectWeatherLocationMode = { mode ->
+                    if (mode == WeatherLocationMode.CURRENT_LOCATION && !coarseLocationProvider.hasPermission()) {
+                        coarseLocationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    } else {
+                        scope.launch {
+                            settingsStore.setWeatherLocationMode(mode)
+                            contextRefreshCounter++
+                        }
+                    }
+                },
+                onSelectFixedCityId = { cityId ->
+                    scope.launch {
+                        settingsStore.setFixedCityId(cityId)
+                        contextRefreshCounter++
+                    }
+                },
+                onSelectTrainAutoPriority = { enabled ->
+                    scope.launch { settingsStore.setTrainAutoPriority(enabled) }
+                },
+                zoneId = zoneId,
             )
         }
     }
@@ -450,12 +736,14 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         actionSheetApp = null
         isFavoritesPickerOpen = false
+        isNextStepDetailOpen = false
         isControlSheetOpen = false
         isSearchOpen = false
         isDrawerOpen = false
         isReorderMode = false
         drawerInitialBucket = null
         wakeTriggerCounter++
+        contextRefreshCounter++
         refreshTime()
         refreshProbe()
         launcherAppsRepository.refresh()
@@ -465,6 +753,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         isHomeResumed = true
         motionRefreshKey++
+        contextRefreshCounter++
         refreshTime()
         refreshProbe()
         stabilityHandler.removeCallbacks(markStableRunnable)

@@ -62,12 +62,16 @@ import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.ContextSettings
+import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.domain.model.SwipeDownAction
 import jp.featlis.madoiro.domain.model.TimeScene
+import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import java.util.Locale
@@ -105,6 +109,11 @@ fun HomeControlSheet(
     iconCacheMetrics: IconCacheMetrics? = null,
     hiddenApps: List<AppEntry> = emptyList(),
     onUnhideApp: (AppKey) -> Unit = {},
+    contextSettings: ContextSettings = ContextSettings(),
+    onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
+    onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
+    onSelectFixedCityId: (String) -> Unit = {},
+    onSelectTrainAutoPriority: (Boolean) -> Unit = {},
 ) {
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
 
@@ -223,6 +232,11 @@ fun HomeControlSheet(
                                     onSelectAccentPreference = onSelectAccentPreference,
                                     onSelectMonochromeIcons = onSelectMonochromeIcons,
                                     onEnterAmbientPreview = onEnterAmbientPreview,
+                                    contextSettings = contextSettings,
+                                    onSelectSwipeDownAction = onSelectSwipeDownAction,
+                                    onSelectWeatherLocationMode = onSelectWeatherLocationMode,
+                                    onSelectFixedCityId = onSelectFixedCityId,
+                                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
                                 )
                             }
 
@@ -264,6 +278,11 @@ private fun AppearanceTabContent(
     onSelectAccentPreference: (AccentPreference) -> Unit,
     onSelectMonochromeIcons: (Boolean) -> Unit,
     onEnterAmbientPreview: () -> Unit,
+    contextSettings: ContextSettings,
+    onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
+    onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
+    onSelectFixedCityId: (String) -> Unit,
+    onSelectTrainAutoPriority: (Boolean) -> Unit,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -410,6 +429,50 @@ private fun AppearanceTabContent(
             fontWeight = FontWeight.Medium,
         )
     }
+
+    OptionChipGroup(
+        title = "下スワイプ動作",
+        palette = palette,
+        options = listOf(
+            SwipeDownAction.NEXT_STEP_DETAIL to "詳細シート",
+            SwipeDownAction.SEARCH to "検索",
+            SwipeDownAction.DISABLED to "無効",
+        ),
+        selected = contextSettings.swipeDownAction,
+        onSelect = onSelectSwipeDownAction,
+    )
+
+    OptionChipGroup(
+        title = "天気の位置",
+        palette = palette,
+        options = listOf(
+            WeatherLocationMode.FIXED_CITY to "固定都市",
+            WeatherLocationMode.CURRENT_LOCATION to "現在地（おおよそ）",
+        ),
+        selected = contextSettings.weatherLocationMode,
+        onSelect = onSelectWeatherLocationMode,
+    )
+
+    if (contextSettings.weatherLocationMode == WeatherLocationMode.FIXED_CITY) {
+        OptionChipGroup(
+            title = "天気の対象都市",
+            palette = palette,
+            options = FixedCityPresets.ALL.map { it.id to it.nameJa },
+            selected = contextSettings.fixedCityId,
+            onSelect = onSelectFixedCityId,
+        )
+    }
+
+    OptionChipGroup(
+        title = "電車を通勤優先で表示",
+        palette = palette,
+        options = listOf(
+            true to "オン",
+            false to "オフ",
+        ),
+        selected = contextSettings.trainAutoPriority,
+        onSelect = onSelectTrainAutoPriority,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
