@@ -21,6 +21,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,12 +36,22 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import jp.featlis.madoiro.data.apps.AppLauncherExecutor
 import jp.featlis.madoiro.data.apps.DefaultHomeChecker
+import jp.featlis.madoiro.data.apps.LauncherAppsRepository
 import jp.featlis.madoiro.data.apps.QueriesCapabilityProbe
+import jp.featlis.madoiro.data.db.AddFavoriteResult
+import jp.featlis.madoiro.data.db.AppStateRepository
+import jp.featlis.madoiro.data.db.MadoiroDatabase
+import jp.featlis.madoiro.data.haptics.MadoiroHaptics
+import jp.featlis.madoiro.data.icon.AppIconCache
+import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.prefs.UserSettingsStore
 import jp.featlis.madoiro.data.wallpaper.WallpaperToneRepository
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.color.WallpaperBackdropSample
+import jp.featlis.madoiro.domain.model.AppEntry
+import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
@@ -64,10 +77,22 @@ class MainActivity : ComponentActivity() {
     private var isControlSheetOpen by mutableStateOf(false)
     private var controlSheetTab by mutableStateOf(HomeControlTab.APPEARANCE)
     private var openedFromFavoritesGuide by mutableStateOf(false)
+    private var isDrawerOpen by mutableStateOf(false)
+    private var isSearchOpen by mutableStateOf(false)
+    private var isReorderMode by mutableStateOf(false)
+    private var isFavoritesPickerOpen by mutableStateOf(false)
+    private var actionSheetApp by mutableStateOf<AppEntry?>(null)
+    private var drawerFilter by mutableStateOf(AppFilter.ALL)
+    private var drawerInitialBucket by mutableStateOf<String?>(null)
     private var wakeTriggerCounter by mutableIntStateOf(0)
 
     private lateinit var settingsStore: UserSettingsStore
     private lateinit var wallpaperToneRepository: WallpaperToneRepository
+    private lateinit var appStateRepository: AppStateRepository
+    private lateinit var launcherAppsRepository: LauncherAppsRepository
+    private lateinit var iconCache: AppIconCache
+    private lateinit var iconLoader: AppIconLoader
+    private lateinit var haptics: MadoiroHaptics
 
     private val stabilityHandler = Handler(Looper.getMainLooper())
     private val markStableRunnable = Runnable {
@@ -116,10 +141,19 @@ class MainActivity : ComponentActivity() {
 
         settingsStore = UserSettingsStore.create(applicationContext)
         wallpaperToneRepository = WallpaperToneRepository(applicationContext)
+        val madoiroApp = application as? MadoiroApplication
+        iconCache = madoiroApp?.appIconCache ?: AppIconCache().also { madoiroApp?.appIconCache = it }
+        iconLoader = AppIconLoader(applicationContext)
+        appStateRepository = AppStateRepository(MadoiroDatabase.getInstance(applicationContext))
+        launcherAppsRepository = LauncherAppsRepository(applicationContext) { pkg ->
+            iconCache.invalidatePackage(pkg)
+        }
+        haptics = MadoiroHaptics(applicationContext)
 
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
+                    launcherAppsRepository.start()
                     wallpaperToneRepository.start { sample ->
                         wallpaperSample = sample
                     }
@@ -129,6 +163,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    launcherAppsRepository.stop()
                     wallpaperToneRepository.stop()
                     unregisterTimeAndPowerReceiver()
                 }
@@ -142,8 +177,30 @@ class MainActivity : ComponentActivity() {
             val appearanceSettings by settingsStore.appearanceSettings.collectAsState(
                 initial = AppearanceSettings(),
             )
+            val rawApps by launcherAppsRepository.apps.collectAsState()
+            val favoriteEntities by appStateRepository.favorites.collectAsState(initial = emptyList())
+            val hiddenEntities by appStateRepository.hiddenApps.collectAsState(initial = emptyList())
+            val usageEntities by appStateRepository.usage.collectAsState(initial = emptyList())
+            val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             var previousIsLight by remember { mutableStateOf<Boolean?>(null) }
+
+            val allApps = remember(rawApps, favoriteEntities, hiddenEntities, usageEntities) {
+                LauncherAppsRepository.mergeAppState(
+                    rawApps = rawApps,
+                    favorites = favoriteEntities,
+                    hiddenApps = hiddenEntities,
+                    usage = usageEntities,
+                )
+            }
+            val favoriteApps = remember(allApps) {
+                allApps
+                    .filter { it.isFavorite && !it.isHidden }
+                    .sortedBy { it.favoriteOrder ?: Int.MAX_VALUE }
+            }
+            val hiddenApps = remember(allApps) {
+                allApps.filter { it.isHidden }
+            }
 
             val minuteOfDay = currentDateTime.hour * 60 + currentDateTime.minute
             val resolvedPalette = remember(
@@ -176,9 +233,15 @@ class MainActivity : ComponentActivity() {
                 isHomeResumed = isHomeResumed,
                 refreshKey = motionRefreshKey,
             )
+            val hasOverlay = isControlSheetOpen ||
+                isDrawerOpen ||
+                isSearchOpen ||
+                isFavoritesPickerOpen ||
+                actionSheetApp != null ||
+                isReorderMode
             val ambientController = rememberAmbientStateController(
                 allowAutoAmbient = motionEnvironment.allowAutoAmbient,
-                hasOpenOverlay = isControlSheetOpen,
+                hasOpenOverlay = hasOverlay,
             )
 
             LaunchedEffect(wakeTriggerCounter) {
@@ -187,11 +250,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // 5-level Back navigation priority:
+            // 1. Action/Picker/Control sheet -> 2. Search -> 3. Drawer -> 4. (Step 4 Settings) -> 5. Home root.
             BackHandler(enabled = true) {
-                if (isControlSheetOpen) {
-                    isControlSheetOpen = false
+                when {
+                    actionSheetApp != null -> actionSheetApp = null
+                    isFavoritesPickerOpen -> isFavoritesPickerOpen = false
+                    isControlSheetOpen -> isControlSheetOpen = false
+                    isSearchOpen -> isSearchOpen = false
+                    isDrawerOpen -> isDrawerOpen = false
+                    isReorderMode -> isReorderMode = false
+                    // Launcher root home does not exit on system Back.
                 }
-                // Launcher root home does not exit on system Back.
             }
 
             val formattedTime = remember(currentDateTime) {
@@ -201,6 +271,14 @@ class MainActivity : ComponentActivity() {
                 currentDateTime.format(DATE_FORMATTER)
             }
             val currentProbe = probeResult ?: QueriesCapabilityProbe.inspect(this)
+            val cacheMetrics = remember(
+                isControlSheetOpen,
+                controlSheetTab,
+                allApps,
+                appearanceSettings.monochromeIcons,
+            ) {
+                iconCache.snapshotMetrics()
+            }
 
             HomeScreen(
                 palette = resolvedPalette,
@@ -237,6 +315,12 @@ class MainActivity : ComponentActivity() {
                 onSelectAccentPreference = { pref ->
                     scope.launch { settingsStore.setAccentPreference(pref) }
                 },
+                onSelectMonochromeIcons = { enabled ->
+                    scope.launch { settingsStore.setMonochromeIcons(enabled) }
+                },
+                onSelectDrawerViewMode = { mode ->
+                    scope.launch { settingsStore.setDrawerViewMode(mode) }
+                },
                 onRequestDefaultHome = ::requestDefaultHome,
                 onOpenHomeSettings = ::openHomeSettings,
                 onRefreshProbe = ::refreshProbe,
@@ -247,6 +331,116 @@ class MainActivity : ComponentActivity() {
                         throw RuntimeException("Step 0 SafeMode test crash")
                     }
                 },
+                favoriteApps = favoriteApps,
+                allApps = allApps,
+                hiddenApps = hiddenApps,
+                iconCache = iconCache,
+                iconLoader = iconLoader,
+                haptics = haptics,
+                iconCacheMetrics = cacheMetrics,
+                isDrawerOpen = isDrawerOpen,
+                isSearchOpen = isSearchOpen,
+                isReorderMode = isReorderMode,
+                isFavoritesPickerOpen = isFavoritesPickerOpen,
+                actionSheetApp = actionSheetApp,
+                drawerFilter = drawerFilter,
+                drawerInitialBucket = drawerInitialBucket,
+                snackbarHostState = snackbarHostState,
+                onOpenDrawer = { bucket ->
+                    drawerInitialBucket = bucket
+                    isDrawerOpen = true
+                },
+                onCloseDrawer = {
+                    isDrawerOpen = false
+                    drawerInitialBucket = null
+                },
+                onOpenSearch = {
+                    isSearchOpen = true
+                },
+                onCloseSearch = {
+                    isSearchOpen = false
+                },
+                onOpenFavoritesPicker = {
+                    isFavoritesPickerOpen = true
+                },
+                onCloseFavoritesPicker = {
+                    isFavoritesPickerOpen = false
+                },
+                onSaveFavorites = { selectedKeys ->
+                    scope.launch { appStateRepository.setFavorites(selectedKeys) }
+                },
+                onLaunchApp = { app, bounds ->
+                    val launched = launchAppEntry(app, bounds)
+                    if (launched) {
+                        scope.launch { appStateRepository.recordLaunch(app.appKey) }
+                    }
+                },
+                onLongPressApp = { app ->
+                    actionSheetApp = app
+                },
+                onDismissActionSheet = {
+                    actionSheetApp = null
+                },
+                onToggleFavorite = { app ->
+                    scope.launch {
+                        if (app.isFavorite) {
+                            appStateRepository.removeFavorite(app.appKey)
+                        } else {
+                            when (appStateRepository.addFavorite(app.appKey)) {
+                                AddFavoriteResult.LIMIT_REACHED -> {
+                                    snackbarHostState.showSnackbar("お気に入りは最大8件まで登録できます")
+                                }
+                                AddFavoriteResult.ADDED,
+                                AddFavoriteResult.ALREADY_FAVORITE,
+                                -> Unit
+                            }
+                        }
+                    }
+                },
+                onEnterReorderMode = {
+                    isSearchOpen = false
+                    isDrawerOpen = false
+                    isReorderMode = true
+                },
+                onExitReorderMode = {
+                    isReorderMode = false
+                },
+                onReorderFavorites = { orderedKeys ->
+                    scope.launch { appStateRepository.reorderFavorites(orderedKeys) }
+                },
+                onHideApp = { app ->
+                    scope.launch {
+                        val result = appStateRepository.hideApp(app.appKey)
+                        val msg = if (result.wasFavorite) {
+                            "お気に入りから外して非表示にしました"
+                        } else {
+                            "${app.label} を非表示にしました"
+                        }
+                        val snackResult = snackbarHostState.showSnackbar(
+                            message = msg,
+                            actionLabel = "元に戻す",
+                            duration = SnackbarDuration.Short,
+                        )
+                        if (snackResult == SnackbarResult.ActionPerformed) {
+                            appStateRepository.unhideApp(
+                                key = app.appKey,
+                                restoreFavoriteOrderIndex = result.previousOrderIndex,
+                            )
+                        }
+                    }
+                },
+                onUnhideApp = { key ->
+                    scope.launch { appStateRepository.unhideApp(key) }
+                },
+                onOpenAppInfo = { app ->
+                    AppLauncherExecutor.openAppInfo(this, app.appKey.packageName)
+                },
+                onRequestUninstall = { app ->
+                    AppLauncherExecutor.requestUninstallOrFallback(this, app)
+                },
+                onSelectDrawerFilter = { filter ->
+                    drawerFilter = filter
+                },
             )
         }
     }
@@ -254,10 +448,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        actionSheetApp = null
+        isFavoritesPickerOpen = false
         isControlSheetOpen = false
+        isSearchOpen = false
+        isDrawerOpen = false
+        isReorderMode = false
+        drawerInitialBucket = null
         wakeTriggerCounter++
         refreshTime()
         refreshProbe()
+        launcherAppsRepository.refresh()
     }
 
     override fun onResume() {
@@ -344,24 +545,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchAppEntry(
+        app: AppEntry,
+        sourceBounds: Rect?,
+    ): Boolean {
+        val optionsBundle = buildLaunchOptions(sourceBounds)
+        val launched = AppLauncherExecutor.launchApp(
+            context = this,
+            appKey = app.appKey,
+            sourceBounds = sourceBounds,
+            activityOptions = optionsBundle,
+        )
+        if (!launched) {
+            Toast.makeText(
+                this,
+                "${app.label} を起動できませんでした",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        return launched
+    }
+
     private fun launchSampleApp(
         sample: LaunchableAppSample,
         sourceBounds: Rect?,
     ) {
-        val optionsBundle = if (sourceBounds != null && sourceBounds.width() > 0 && sourceBounds.height() > 0) {
-            runCatching {
-                ActivityOptions.makeClipRevealAnimation(
-                    window.decorView,
-                    sourceBounds.left,
-                    sourceBounds.top,
-                    sourceBounds.width(),
-                    sourceBounds.height(),
-                ).toBundle()
-            }.getOrNull()
-        } else {
-            null
-        }
-
+        val optionsBundle = buildLaunchOptions(sourceBounds)
         val launched = QueriesCapabilityProbe.launchSampleApp(
             context = this,
             sample = sample,
@@ -374,6 +583,22 @@ class MainActivity : ComponentActivity() {
                 "${sample.label} を起動できませんでした",
                 Toast.LENGTH_SHORT,
             ).show()
+        }
+    }
+
+    private fun buildLaunchOptions(sourceBounds: Rect?): Bundle? {
+        return if (sourceBounds != null && sourceBounds.width() > 0 && sourceBounds.height() > 0) {
+            runCatching {
+                ActivityOptions.makeClipRevealAnimation(
+                    window.decorView,
+                    sourceBounds.left,
+                    sourceBounds.top,
+                    sourceBounds.width(),
+                    sourceBounds.height(),
+                ).toBundle()
+            }.getOrNull()
+        } else {
+            null
         }
     }
 

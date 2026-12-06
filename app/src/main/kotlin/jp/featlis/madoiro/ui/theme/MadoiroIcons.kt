@@ -201,4 +201,114 @@ object MadoiroIcons {
             }
         }.build()
     }
+
+    val CloseIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "CloseIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(18.3f, 5.71f)
+                lineTo(16.89f, 4.3f)
+                lineTo(12f, 9.18f)
+                lineTo(7.11f, 4.3f)
+                lineTo(5.7f, 5.71f)
+                lineTo(10.59f, 10.6f)
+                lineTo(5.7f, 15.49f)
+                lineTo(7.11f, 16.9f)
+                lineTo(12f, 12.01f)
+                lineTo(16.89f, 16.9f)
+                lineTo(18.3f, 15.49f)
+                lineTo(13.41f, 10.6f)
+                close()
+            }
+        }.build()
+    }
+
+    val ListViewIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ListViewIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(4f, 6f)
+                horizontalLineTo(20f)
+                verticalLineTo(8f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(4f, 11f)
+                horizontalLineTo(20f)
+                verticalLineTo(13f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(4f, 16f)
+                horizontalLineTo(20f)
+                verticalLineTo(18f)
+                horizontalLineTo(4f)
+                close()
+            }
+        }.build()
+    }
+
+    val GridViewIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "GridViewIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(4f, 4f)
+                horizontalLineTo(10.5f)
+                verticalLineTo(10.5f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(13.5f, 4f)
+                horizontalLineTo(20f)
+                verticalLineTo(10.5f)
+                horizontalLineTo(13.5f)
+                close()
+                moveTo(4f, 13.5f)
+                horizontalLineTo(10.5f)
+                verticalLineTo(20f)
+                horizontalLineTo(4f)
+                close()
+                moveTo(13.5f, 13.5f)
+                horizontalLineTo(20f)
+                verticalLineTo(20f)
+                horizontalLineTo(13.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val DragHandleIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "DragHandleIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(5f, 9f)
+                horizontalLineTo(19f)
+                verticalLineTo(11f)
+                horizontalLineTo(5f)
+                close()
+                moveTo(5f, 13f)
+                horizontalLineTo(19f)
+                verticalLineTo(15f)
+                horizontalLineTo(5f)
+                close()
+            }
+        }.build()
+    }
 }
