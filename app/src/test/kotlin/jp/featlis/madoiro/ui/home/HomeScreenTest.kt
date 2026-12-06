@@ -1,0 +1,345 @@
+package jp.featlis.madoiro.ui.home
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import jp.featlis.madoiro.domain.color.ScenePaletteResolver
+import jp.featlis.madoiro.domain.model.AppKey
+import jp.featlis.madoiro.domain.model.AppearanceSettings
+import jp.featlis.madoiro.domain.model.HomeRoleStatus
+import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.QueriesProbeResult
+import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.ui.light.MotionEnvironment
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class HomeScreenTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleProbe(): QueriesProbeResult = QueriesProbeResult(
+        apiLevel = 34,
+        selfPackageName = "jp.featlis.madoiro.debug",
+        totalLauncherActivities = 42,
+        externalLauncherActivities = 41,
+        selfExcludedFromExternal = true,
+        launchIntentResolvedCount = 41,
+        deleteIntentResolvable = true,
+        homeRoleStatus = HomeRoleStatus(
+            isDefaultHome = false,
+            currentDefaultPackage = "com.google.android.apps.nexuslauncher",
+            currentDefaultActivity = "LauncherActivity",
+        ),
+        sampleApps = listOf(
+            LaunchableAppSample(
+                appKey = AppKey("com.example.mail", "com.example.mail.Main", 0L),
+                label = "Mail",
+            ),
+        ),
+    )
+
+    @Test
+    fun `all five scenes render clock date favorites guide and search bar in portrait`() {
+        var activeMode by mutableStateOf(SceneMode.DAWN)
+        val settings = AppearanceSettings(sceneMode = activeMode)
+
+        composeRule.setContent {
+            val currentSettings = settings.copy(sceneMode = activeMode)
+            val palette = ScenePaletteResolver.resolve(
+                minuteOfDay = 780,
+                settings = currentSettings,
+            )
+            HomeScreen(
+                palette = palette,
+                formattedTime = "07:45",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = currentSettings,
+                probeResult = sampleProbe(),
+                isDebug = true,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        val modes = listOf(
+            SceneMode.DAWN,
+            SceneMode.MORNING,
+            SceneMode.DAY,
+            SceneMode.EVENING,
+            SceneMode.NIGHT,
+        )
+        modes.forEach { mode ->
+            composeRule.runOnIdle { activeMode = mode }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("07:45").assertIsDisplayed()
+            composeRule.onNodeWithText("12月6日（日）").assertIsDisplayed()
+            composeRule.onNodeWithText("よく使うアプリをここに置けます").assertIsDisplayed()
+            composeRule.onNodeWithText("アプリを選ぶ").assertIsDisplayed()
+            composeRule.onNodeWithText("アプリをさがす").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w800dp-h400dp-land")
+    fun `landscape 2 pane renders clock left pane and favorites search right pane`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+
+        composeRule.setContent {
+            val controller = androidx.compose.runtime.remember { AmbientStateController() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = true,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = controller,
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        composeRule.onNodeWithText("08:00").assertIsDisplayed()
+        composeRule.onNodeWithText("12月6日（日）").assertIsDisplayed()
+        composeRule.onNodeWithText("次の一手 · Step 4 で予定・電車と連携").assertIsDisplayed()
+        composeRule.onNodeWithText("よく使うアプリをここに置けます").assertIsDisplayed()
+        composeRule.onNodeWithText("アプリを選ぶ").assertIsDisplayed()
+        composeRule.onNodeWithText("アプリをさがす").assertIsDisplayed()
+    }
+
+    @Test
+    fun `ambient mode first tap wakes without triggering favorite CTA click`() {
+        var fakeNowMs = 1_000L
+        val ambientController = AmbientStateController(
+            idleTimeoutMs = 20_000L,
+            wakeDebounceMs = 150L,
+            clockMs = { fakeNowMs },
+        )
+        ambientController.enterAmbientNow()
+        assertTrue(ambientController.isAmbient)
+
+        var favoriteClicks = 0
+        val settings = AppearanceSettings(sceneMode = SceneMode.NIGHT)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 1320, settings = settings)
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "22:00",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = ambientController,
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                onPrimaryFavoritesClick = { favoriteClicks++ },
+            )
+        }
+
+        // First tap lands directly on the CTA while ambient is active: must wake only!
+        composeRule.onNodeWithText("アプリを選ぶ").performClick()
+        composeRule.waitForIdle()
+
+        assertFalse(ambientController.isAmbient)
+        assertEquals(0, favoriteClicks)
+        assertTrue(ambientController.isInteractionBlocked(fakeNowMs + 50L))
+
+        // After 150ms debounce passes, second tap invokes the CTA normally.
+        fakeNowMs += 200L
+        assertFalse(ambientController.isInteractionBlocked(fakeNowMs))
+        composeRule.onNodeWithText("アプリを選ぶ").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, favoriteClicks)
+    }
+
+    @Test
+    fun `power save and reduced motion static mode renders cleanly`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.DAY)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 780, settings = settings)
+        val restrictedEnv = MotionEnvironment(
+            isPowerSaveMode = true,
+            isAnimatorDisabled = true,
+            isHomeResumed = true,
+            isScreenInteractive = true,
+            isTouchExplorationEnabled = true,
+        )
+        assertFalse(restrictedEnv.allowInfiniteAnimations)
+        assertFalse(restrictedEnv.allowAutoAmbient)
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "13:00",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = restrictedEnv,
+                ambientController = AmbientStateController(),
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        composeRule.onNodeWithText("13:00").assertIsDisplayed()
+        composeRule.onNodeWithText("アプリをさがす").assertIsDisplayed()
+    }
+
+    @Test
+    fun `control sheet exposes both step 1 appearance controls and step 0 diagnostics`() {
+        var sheetOpen by mutableStateOf(false)
+        var sheetTab by mutableStateOf(HomeControlTab.APPEARANCE)
+        var settings by mutableStateOf(AppearanceSettings())
+        var requestedDefaultHome = false
+
+        composeRule.setContent {
+            val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+            val controller = androidx.compose.runtime.remember { AmbientStateController() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = true,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = controller,
+                isControlSheetOpen = sheetOpen,
+                controlSheetTab = sheetTab,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { tab, _ ->
+                    sheetTab = tab
+                    sheetOpen = true
+                },
+                onCloseControlSheet = { sheetOpen = false },
+                onSelectSceneMode = { settings = settings.copy(sceneMode = it) },
+                onSelectLightIntensity = { settings = settings.copy(lightIntensity = it) },
+                onSelectLightMotion = { settings = settings.copy(lightMotion = it) },
+                onSelectBackgroundStyle = { settings = settings.copy(backgroundStyle = it) },
+                onSelectAccentPreference = { settings = settings.copy(accentPreference = it) },
+                onRequestDefaultHome = { requestedDefaultHome = true },
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("見た目と診断を開く").performClick()
+        composeRule.waitForIdle()
+
+        // Step 1 appearance controls and chip click
+        composeRule.onNodeWithText("見た目（Step 1）").assertIsDisplayed()
+        composeRule.onNodeWithText("場面").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("夜明け").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SceneMode.DAWN, settings.sceneMode)
+
+        composeRule.onNodeWithText("光の強さ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("光の動き").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("背景スタイル").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("アクセント").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("アンビエント表示を今すぐ試す")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Switch to Step 0 diagnostics tab via real tab click
+        composeRule.onNodeWithText("ホーム設定・Step 0 診断")
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Madoiro をホームに設定する")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue(requestedDefaultHome)
+
+        composeRule.onNodeWithText("Step 0 <queries> 実測診断")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("デバッグ用 セーフモード検証")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
+}
