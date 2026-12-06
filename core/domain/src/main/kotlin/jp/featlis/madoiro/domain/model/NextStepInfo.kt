@@ -1,11 +1,10 @@
 package jp.featlis.madoiro.domain.model
 
 enum class NextStepKind {
-    TRAIN_DIRECT,
-    TRAIN_OITA_TRANSFER,
     CALENDAR_IN_PROGRESS,
     CALENDAR_UPCOMING,
     CALENDAR_TOMORROW,
+    CALENDAR_ALL_DAY,
     CALM_IDLE,
 }
 
@@ -15,5 +14,4 @@ data class NextStepInfo(
     val compactHeadline: String,
     val sunDotFraction: Float,
     val minutesUntil: Int?,
-    val hasOitaTransferTag: Boolean = false,
 )

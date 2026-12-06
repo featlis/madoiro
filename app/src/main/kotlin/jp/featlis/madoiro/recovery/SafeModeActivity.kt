@@ -150,7 +150,7 @@ class SafeModeActivity : Activity() {
 
     companion object {
         const val RESET_CONFIRMATION_MESSAGE =
-            "お気に入り一覧・並び順・非表示アプリ設定・手動編集した時刻表・テーマ/天気設定・キャッシュがすべて初期化されます（端末のアプリ自体は消えません）。実行しますか？"
+            "お気に入り一覧・並び順・非表示アプリ設定・テーマ/天気設定・キャッシュがすべて初期化されます（端末のアプリ自体は消えません）。実行しますか？"
 
         fun launch(context: Context) {
             val intent = Intent(context, SafeModeActivity::class.java).apply {

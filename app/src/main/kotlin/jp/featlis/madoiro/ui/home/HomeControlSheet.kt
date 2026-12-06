@@ -113,7 +113,6 @@ fun HomeControlSheet(
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
     onSelectFixedCityId: (String) -> Unit = {},
-    onSelectTrainAutoPriority: (Boolean) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
 ) {
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -245,7 +244,6 @@ fun HomeControlSheet(
                                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                                     onSelectFixedCityId = onSelectFixedCityId,
-                                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
                                 )
                             }
 
@@ -292,7 +290,6 @@ private fun AppearanceTabContent(
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
     onSelectFixedCityId: (String) -> Unit,
-    onSelectTrainAutoPriority: (Boolean) -> Unit,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -385,7 +382,7 @@ private fun AppearanceTabContent(
         title = "背景スタイル",
         palette = palette,
         options = listOf(
-            BackgroundStyle.BEPPU_BAY to "別府湾の窓",
+            BackgroundStyle.BEPPU_BAY to "窓表示",
             BackgroundStyle.WALLPAPER_PHOTO to "端末の壁紙写真",
         ),
         selected = settings.backgroundStyle,
@@ -490,17 +487,6 @@ private fun AppearanceTabContent(
             onSelect = onSelectFixedCityId,
         )
     }
-
-    OptionChipGroup(
-        title = "電車を通勤優先で表示",
-        palette = palette,
-        options = listOf(
-            true to "オン",
-            false to "オフ",
-        ),
-        selected = contextSettings.trainAutoPriority,
-        onSelect = onSelectTrainAutoPriority,
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

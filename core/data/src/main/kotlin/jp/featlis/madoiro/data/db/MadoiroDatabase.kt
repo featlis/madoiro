@@ -12,10 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FavoriteAppEntity::class,
         HiddenAppEntity::class,
         AppUsageLocalEntity::class,
-        TrainScheduleEntity::class,
         WeatherCacheEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class MadoiroDatabase : RoomDatabase() {
@@ -74,6 +73,12 @@ abstract class MadoiroDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `train_schedules`")
+            }
+        }
+
         @Volatile
         private var instance: MadoiroDatabase? = null
 
@@ -84,7 +89,7 @@ abstract class MadoiroDatabase : RoomDatabase() {
                     MadoiroDatabase::class.java,
                     DATABASE_NAME,
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

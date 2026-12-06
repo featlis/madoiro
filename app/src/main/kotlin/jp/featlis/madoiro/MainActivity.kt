@@ -10,7 +10,6 @@ import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -51,16 +50,12 @@ import jp.featlis.madoiro.data.haptics.MadoiroHaptics
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.prefs.UserSettingsStore
-import jp.featlis.madoiro.data.timetable.JpHolidayAssetLoader
-import jp.featlis.madoiro.data.timetable.TrainPresetSeeder
-import jp.featlis.madoiro.data.timetable.TrainScheduleRepository
 import jp.featlis.madoiro.data.wallpaper.WallpaperToneRepository
 import jp.featlis.madoiro.data.weather.CoarseLocationProvider
 import jp.featlis.madoiro.data.weather.OpenMeteoWeatherRepository
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.color.WallpaperBackdropSample
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
-import jp.featlis.madoiro.domain.context.TrainDirectionResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.AppearanceSettings
@@ -69,8 +64,6 @@ import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
-import jp.featlis.madoiro.domain.model.TrainDayType
-import jp.featlis.madoiro.domain.model.TrainDirection
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.recovery.CrashLoopGuard
@@ -108,9 +101,6 @@ class MainActivity : ComponentActivity() {
     private var wakeTriggerCounter by mutableIntStateOf(0)
 
     private var isNextStepDetailOpen by mutableStateOf(false)
-    private var manualTrainDirection by mutableStateOf<TrainDirection?>(null)
-    private var directOnlyTrainFilter by mutableStateOf(false)
-    private var coarseCoordinates by mutableStateOf<Pair<Double, Double>?>(null)
     private var calendarResult by mutableStateOf<CalendarReadResult>(CalendarReadResult.PermissionDenied)
     private var liveWeatherSnapshot by mutableStateOf<WeatherSnapshot?>(null)
     private var isRefreshingWeather by mutableStateOf(false)
@@ -121,8 +111,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var wallpaperToneRepository: WallpaperToneRepository
     private lateinit var appStateRepository: AppStateRepository
     private lateinit var launcherAppsRepository: LauncherAppsRepository
-    private lateinit var trainPresetSeeder: TrainPresetSeeder
-    private lateinit var trainScheduleRepository: TrainScheduleRepository
     private lateinit var weatherRepository: OpenMeteoWeatherRepository
     private lateinit var coarseLocationProvider: CoarseLocationProvider
     private lateinit var calendarRepository: CalendarEventRepository
@@ -204,8 +192,6 @@ class MainActivity : ComponentActivity() {
         launcherAppsRepository = LauncherAppsRepository(applicationContext) { pkg ->
             iconCache.invalidatePackage(pkg)
         }
-        trainPresetSeeder = TrainPresetSeeder(database, settingsStore)
-        trainScheduleRepository = TrainScheduleRepository(database, trainPresetSeeder)
         weatherRepository = OpenMeteoWeatherRepository.create(applicationContext)
         coarseLocationProvider = CoarseLocationProvider(applicationContext)
         calendarRepository = CalendarEventRepository(applicationContext)
@@ -241,15 +227,9 @@ class MainActivity : ComponentActivity() {
             val contextSettings by settingsStore.contextSettings.collectAsState(
                 initial = ContextSettings(),
             )
-            val trainMetadata by settingsStore.trainMetadata.collectAsState(initial = null)
-            val tempDayTypeOverride by settingsStore.tempDayTypeOverride.collectAsState(initial = null)
-            val trainSchedules by trainScheduleRepository.schedules.collectAsState(initial = emptyList())
             val cachedWeather by remember {
                 weatherRepository.observeCachedWeather()
             }.collectAsState(initial = null)
-            val holidayCalendar = remember {
-                JpHolidayAssetLoader.loadFromAssets(applicationContext)
-            }
 
             val rawApps by launcherAppsRepository.apps.collectAsState()
             val favoriteEntities by appStateRepository.favorites.collectAsState(initial = emptyList())
@@ -326,22 +306,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(Unit) {
-                trainPresetSeeder.seedIfNeeded(applicationContext)
-            }
-
             val zoneId = remember { ZoneId.systemDefault() }
             val todayIsoDate = remember(currentDateTime) {
                 currentDateTime.toLocalDate().toString()
             }
             val nowMillis = remember(currentDateTime) {
                 currentDateTime.atZone(zoneId).toInstant().toEpochMilli()
-            }
-
-            LaunchedEffect(todayIsoDate, tempDayTypeOverride) {
-                if (tempDayTypeOverride != null && tempDayTypeOverride!!.isoDate != todayIsoDate) {
-                    settingsStore.clearTempDayTypeOverride()
-                }
             }
 
             LaunchedEffect(
@@ -360,7 +330,6 @@ class MainActivity : ComponentActivity() {
                 } else {
                     null
                 }
-                coarseCoordinates = coords
 
                 val fixedCity = contextSettings.resolveFixedCity()
                 val (targetLat, targetLon, targetLabel) = if (
@@ -380,32 +349,6 @@ class MainActivity : ComponentActivity() {
             }
 
             val effectiveWeather = liveWeatherSnapshot ?: cachedWeather
-            val isTempDayTypeOverride = tempDayTypeOverride?.isoDate == todayIsoDate
-            val resolvedDayType = remember(
-                todayIsoDate,
-                currentDateTime,
-                tempDayTypeOverride,
-                holidayCalendar,
-            ) {
-                holidayCalendar.resolveDayType(
-                    isoDate = todayIsoDate,
-                    dayOfWeekIso = currentDateTime.dayOfWeek.value,
-                    tempOverrideDate = tempDayTypeOverride?.isoDate,
-                    tempOverrideDayType = tempDayTypeOverride?.dayType,
-                )
-            }
-            val directionDecision = remember(
-                minuteOfDay,
-                manualTrainDirection,
-                coarseCoordinates,
-            ) {
-                TrainDirectionResolver.resolve(
-                    minuteOfDay = minuteOfDay,
-                    manualDirection = manualTrainDirection,
-                    currentLat = coarseCoordinates?.first,
-                    currentLon = coarseCoordinates?.second,
-                )
-            }
             val calendarEventsPair = remember(calendarResult) {
                 when (val res = calendarResult) {
                     CalendarReadResult.PermissionDenied -> emptyList<jp.featlis.madoiro.domain.model.CalendarEventItem>() to emptyList()
@@ -414,25 +357,13 @@ class MainActivity : ComponentActivity() {
             }
             val nextStepInfo = remember(
                 nowMillis,
-                minuteOfDay,
-                resolvedDayType,
-                directionDecision,
                 calendarEventsPair,
-                trainSchedules,
-                contextSettings.trainAutoPriority,
-                contextSettings.oitaTransferDisplayMode,
                 zoneId,
             ) {
                 NextStepRuleEngine.evaluate(
                     nowMillis = nowMillis,
-                    nowMinuteOfDay = minuteOfDay,
-                    dayType = resolvedDayType,
-                    directionDecision = directionDecision,
                     todayEvents = calendarEventsPair.first,
                     tomorrowEvents = calendarEventsPair.second,
-                    allSchedules = trainSchedules,
-                    trainAutoPriority = contextSettings.trainAutoPriority,
-                    oitaTransferDisplayMode = contextSettings.oitaTransferDisplayMode,
                     zoneId = zoneId,
                 )
             }
@@ -642,14 +573,7 @@ class MainActivity : ComponentActivity() {
                 weatherSnapshot = effectiveWeather,
                 nextStepInfo = nextStepInfo,
                 nowMillis = nowMillis,
-                nowMinuteOfDay = minuteOfDay,
                 calendarResult = calendarResult,
-                directionDecision = directionDecision,
-                dayType = resolvedDayType,
-                isTempDayTypeOverride = isTempDayTypeOverride,
-                directOnlyTrainFilter = directOnlyTrainFilter,
-                trainSchedules = trainSchedules,
-                trainMetadata = trainMetadata,
                 isNextStepDetailOpen = isNextStepDetailOpen,
                 isRefreshingWeather = isRefreshingWeather,
                 onOpenNextStepDetail = {
@@ -658,26 +582,6 @@ class MainActivity : ComponentActivity() {
                 },
                 onCloseNextStepDetail = {
                     isNextStepDetailOpen = false
-                },
-                onSelectTrainDirection = { dir ->
-                    manualTrainDirection = dir
-                },
-                onToggleTempDayType = {
-                    scope.launch {
-                        if (isTempDayTypeOverride) {
-                            settingsStore.clearTempDayTypeOverride()
-                        } else {
-                            val toggled = if (resolvedDayType == TrainDayType.WEEKDAY) {
-                                TrainDayType.HOLIDAY
-                            } else {
-                                TrainDayType.WEEKDAY
-                            }
-                            settingsStore.setTempDayTypeOverride(todayIsoDate, toggled)
-                        }
-                    }
-                },
-                onToggleDirectOnlyTrain = { directOnly ->
-                    directOnlyTrainFilter = directOnly
                 },
                 onRefreshWeather = {
                     scope.launch {
@@ -688,7 +592,6 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 null
                             }
-                            coarseCoordinates = coords
                             val fixedCity = contextSettings.resolveFixedCity()
                             val (targetLat, targetLon, targetLabel) = if (
                                 contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
@@ -712,11 +615,6 @@ class MainActivity : ComponentActivity() {
                 onRequestCalendarPermission = {
                     readCalendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
                 },
-                onOpenOpenMeteoAttribution = {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/")))
-                    }
-                },
                 onSelectSwipeDownAction = { action ->
                     scope.launch { settingsStore.setSwipeDownAction(action) }
                 },
@@ -735,9 +633,6 @@ class MainActivity : ComponentActivity() {
                         settingsStore.setFixedCityId(cityId)
                         contextRefreshCounter++
                     }
-                },
-                onSelectTrainAutoPriority = { enabled ->
-                    scope.launch { settingsStore.setTrainAutoPriority(enabled) }
                 },
                 zoneId = zoneId,
                 isSettingsOpen = isSettingsOpen,
@@ -760,33 +655,6 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         settingsStore.setCustomCity(name, lat, lon)
                         contextRefreshCounter++
-                    }
-                },
-                onSelectOitaTransferDisplayMode = { mode ->
-                    scope.launch { settingsStore.setOitaTransferDisplayMode(mode) }
-                },
-                onAddUserTrain = { direction, dayType, depMin, arrMin, dest, trainType, requiresTransfer ->
-                    scope.launch {
-                        trainScheduleRepository.addUserTrain(
-                            direction = direction,
-                            dayType = dayType,
-                            departureMinutes = depMin,
-                            arrivalMinutes = arrMin,
-                            destination = dest,
-                            trainType = trainType,
-                            requiresTransferAtOita = requiresTransfer,
-                        )
-                    }
-                },
-                onUpdateTrain = { schedule ->
-                    scope.launch { trainScheduleRepository.updateTrain(schedule) }
-                },
-                onDeleteTrain = { schedule ->
-                    scope.launch { trainScheduleRepository.deleteTrain(schedule) }
-                },
-                onResetTrainPreset = { direction, dayType ->
-                    scope.launch {
-                        trainScheduleRepository.resetPreset(applicationContext, direction, dayType)
                     }
                 },
             )

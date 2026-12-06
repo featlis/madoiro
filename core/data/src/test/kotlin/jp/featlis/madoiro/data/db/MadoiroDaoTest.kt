@@ -1,6 +1,9 @@
 package jp.featlis.madoiro.data.db
 
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import jp.featlis.madoiro.domain.model.AppKey
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -9,7 +12,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -18,6 +23,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MadoiroDaoTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private lateinit var database: MadoiroDatabase
     private lateinit var repository: AppStateRepository
@@ -129,5 +137,142 @@ class MadoiroDaoTest {
         assertEquals(1, rows.size)
         assertEquals(2, rows.first().launchCount)
         assertEquals(250L, rows.first().lastLaunchedAtMs)
+    }
+
+    @Test
+    fun `migration 2 to 3 drops train_schedules while preserving all remaining tables`() = runBlocking {
+        val dbFile = tempFolder.newFile("madoiro_v2_upgrade.db")
+        val context = RuntimeEnvironment.getApplication()
+        val v2Helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbFile.absolutePath)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(2) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `favorite_apps` (
+                                    `packageName` TEXT NOT NULL,
+                                    `className` TEXT NOT NULL,
+                                    `userSerialNumber` INTEGER NOT NULL,
+                                    `orderIndex` INTEGER NOT NULL,
+                                    PRIMARY KEY(`packageName`, `className`, `userSerialNumber`)
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `hidden_apps` (
+                                    `packageName` TEXT NOT NULL,
+                                    `className` TEXT NOT NULL,
+                                    `userSerialNumber` INTEGER NOT NULL,
+                                    `hiddenAtMs` INTEGER NOT NULL,
+                                    PRIMARY KEY(`packageName`, `className`, `userSerialNumber`)
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `app_usage_local` (
+                                    `packageName` TEXT NOT NULL,
+                                    `className` TEXT NOT NULL,
+                                    `userSerialNumber` INTEGER NOT NULL,
+                                    `launchCount` INTEGER NOT NULL,
+                                    `lastLaunchedAtMs` INTEGER NOT NULL,
+                                    PRIMARY KEY(`packageName`, `className`, `userSerialNumber`)
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `train_schedules` (
+                                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                    `direction` TEXT NOT NULL,
+                                    `dayType` TEXT NOT NULL,
+                                    `departureMinutes` INTEGER NOT NULL,
+                                    `arrivalMinutes` INTEGER,
+                                    `destination` TEXT NOT NULL,
+                                    `trainType` TEXT NOT NULL,
+                                    `requiresTransferAtOita` INTEGER NOT NULL,
+                                    `transferNote` TEXT,
+                                    `origin` TEXT NOT NULL,
+                                    `presetKey` TEXT,
+                                    `isUserModified` INTEGER NOT NULL,
+                                    `isDeleted` INTEGER NOT NULL
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS `weather_cache` (
+                                    `id` INTEGER NOT NULL,
+                                    `locationLabel` TEXT NOT NULL,
+                                    `latitude` REAL NOT NULL,
+                                    `longitude` REAL NOT NULL,
+                                    `temperatureC` REAL NOT NULL,
+                                    `weatherCode` INTEGER NOT NULL,
+                                    `tempMaxC` REAL NOT NULL,
+                                    `tempMinC` REAL NOT NULL,
+                                    `hourlyJson` TEXT NOT NULL,
+                                    `fetchedAtMs` INTEGER NOT NULL,
+                                    PRIMARY KEY(`id`)
+                                )
+                                """.trimIndent(),
+                            )
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    },
+                )
+                .build(),
+        )
+
+        v2Helper.writableDatabase.use { v2Db ->
+            v2Db.execSQL("INSERT INTO favorite_apps VALUES ('com.example.fav', 'com.example.fav.Main', 0, 0)")
+            v2Db.execSQL("INSERT INTO hidden_apps VALUES ('com.example.hid', 'com.example.hid.Main', 0, 1234)")
+            v2Db.execSQL("INSERT INTO app_usage_local VALUES ('com.example.fav', 'com.example.fav.Main', 0, 7, 9999)")
+            v2Db.execSQL(
+                "INSERT INTO train_schedules (direction, dayType, departureMinutes, arrivalMinutes, destination, trainType, requiresTransferAtOita, transferNote, origin, presetKey, isUserModified, isDeleted) " +
+                    "VALUES ('BEPPU_TO_TAKAJO', 'WEEKDAY', 453, 476, '臼杵', '普通', 0, NULL, 'PRESET', 'preset_key', 0, 0)",
+            )
+            v2Db.execSQL(
+                "INSERT INTO weather_cache VALUES (1, '東京都', 35.6762, 139.6503, 18.5, 1, 21.0, 11.0, '[]', 5000)",
+            )
+        }
+        v2Helper.close()
+
+        val upgradedDb = Room.databaseBuilder(
+            context,
+            MadoiroDatabase::class.java,
+            dbFile.absolutePath,
+        )
+            .addMigrations(MadoiroDatabase.MIGRATION_1_2, MadoiroDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = upgradedDb.madoiroDao()
+            val favs = dao.getFavoritesSnapshot()
+            assertEquals(1, favs.size)
+            assertEquals("com.example.fav", favs.first().packageName)
+
+            val hidden = dao.observeHiddenApps().first()
+            assertEquals(1, hidden.size)
+            assertEquals("com.example.hid", hidden.first().packageName)
+
+            val usage = dao.getUsage("com.example.fav", "com.example.fav.Main", 0L)
+            assertEquals(7, usage?.launchCount)
+
+            val weather = dao.getWeatherCache()
+            assertEquals("東京都", weather?.locationLabel)
+
+            upgradedDb.openHelper.readableDatabase.query(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='train_schedules'",
+            ).use { cursor ->
+                assertFalse("train_schedules table must be dropped in v3", cursor.moveToFirst())
+            }
+        } finally {
+            upgradedDb.close()
+        }
     }
 }

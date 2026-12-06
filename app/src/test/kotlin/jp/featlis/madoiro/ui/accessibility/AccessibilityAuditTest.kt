@@ -2,6 +2,7 @@ package jp.featlis.madoiro.ui.accessibility
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -20,8 +21,6 @@ import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.CalendarEventItem
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
-import jp.featlis.madoiro.domain.model.DirectionDecision
-import jp.featlis.madoiro.domain.model.DirectionDecisionSource
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.HourlyWeatherItem
@@ -29,12 +28,6 @@ import jp.featlis.madoiro.domain.model.NextStepInfo
 import jp.featlis.madoiro.domain.model.NextStepKind
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
-import jp.featlis.madoiro.domain.model.TrainDayType
-import jp.featlis.madoiro.domain.model.TrainDirection
-import jp.featlis.madoiro.domain.model.TrainMetadata
-import jp.featlis.madoiro.domain.model.TrainOrigin
-import jp.featlis.madoiro.domain.model.TrainSchedule
-import jp.featlis.madoiro.domain.model.TrainTimeFormatter
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import jp.featlis.madoiro.ui.detail.NextStepDetailSheet
@@ -124,23 +117,11 @@ class AccessibilityAuditTest {
     )
 
     private fun sampleNextStep(): NextStepInfo = NextStepInfo(
-        kind = NextStepKind.TRAIN_DIRECT,
-        headline = "07:33 別府→高城 · あと13分",
-        compactHeadline = "07:33 別府→高城",
+        kind = NextStepKind.CALENDAR_UPCOMING,
+        headline = "08:50 1限講義 · あと90分",
+        compactHeadline = "08:50 1限講義",
         sunDotFraction = 0.6f,
-        minutesUntil = 13,
-    )
-
-    private fun sampleSchedules(): List<TrainSchedule> = listOf(
-        TrainSchedule(
-            id = 1L,
-            direction = TrainDirection.BEPPU_TO_TAKAJO,
-            dayType = TrainDayType.WEEKDAY,
-            departureMinutes = TrainTimeFormatter.parseHhMm("07:33"),
-            arrivalMinutes = TrainTimeFormatter.parseHhMm("07:56"),
-            destination = "臼杵",
-            origin = TrainOrigin.PRESET,
-        ),
+        minutesUntil = 90,
     )
 
     private fun renderHomeAtScale(scale: Float) {
@@ -191,7 +172,7 @@ class AccessibilityAuditTest {
 
         composeRule.onNodeWithText("07:20").assertIsDisplayed()
         composeRule.onNodeWithText("12月7日（月）").assertIsDisplayed()
-        composeRule.onNodeWithText("07:33 別府→高城 · あと13分")
+        composeRule.onNodeWithText("08:50 1限講義 · あと90分")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("LINE")
@@ -248,23 +229,12 @@ class AccessibilityAuditTest {
                 NextStepDetailSheet(
                     palette = palette,
                     nowMillis = nowMs,
-                    nowMinuteOfDay = 7 * 60 + 20,
                     calendarResult = calendar,
-                    directionDecision = DirectionDecision(TrainDirection.BEPPU_TO_TAKAJO, DirectionDecisionSource.LOCATION_NEAR_BEPPU),
-                    dayType = TrainDayType.WEEKDAY,
-                    isTempDayTypeOverride = false,
-                    directOnlyFilter = false,
-                    allSchedules = sampleSchedules(),
-                    trainMetadata = TrainMetadata("別府→高城", "JR九州", "2026-12-06", ""),
                     weatherSnapshot = sampleWeather(nowMs),
                     isRefreshingWeather = false,
                     onDismiss = {},
-                    onSelectDirection = {},
-                    onToggleTempDayType = {},
-                    onToggleDirectOnly = {},
                     onRefreshWeather = {},
                     onRequestCalendarPermission = {},
-                    onOpenOpenMeteoAttribution = {},
                     zoneId = zone,
                 )
             }
@@ -275,13 +245,11 @@ class AccessibilityAuditTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("今日の残りの予定").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("電車候補（別府↔高城）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("07:33 → 07:56（23分） 臼杵行 · 普通").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("天気の詳細").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Weather data by Open-Meteo.com (CC BY 4.0)")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
+            .assertHasNoClickAction()
         composeRule.onNodeWithText("明日の最初の予定").performScrollTo().assertIsDisplayed()
     }
 
@@ -415,8 +383,6 @@ class AccessibilityAuditTest {
                     subScreen = subScreen,
                     appearanceSettings = appearanceSettings,
                     contextSettings = ContextSettings(),
-                    trainSchedules = sampleSchedules(),
-                    trainMetadata = TrainMetadata("別府↔高城", "JR九州", "2026-12-06", ""),
                     favoriteApps = favorites,
                     hiddenApps = hidden,
                     probeResult = sampleProbe(),
@@ -437,13 +403,6 @@ class AccessibilityAuditTest {
                     onSelectWeatherLocationMode = {},
                     onSelectFixedCityId = {},
                     onSaveCustomCity = { _, _, _ -> },
-                    onOpenOpenMeteoAttribution = {},
-                    onSelectTrainAutoPriority = {},
-                    onSelectOitaTransferDisplayMode = {},
-                    onAddUserTrain = { _, _, _, _, _, _, _ -> },
-                    onUpdateTrain = {},
-                    onDeleteTrain = {},
-                    onResetTrainPreset = { _, _ -> },
                     onSelectSwipeDownAction = {},
                     onSelectDrawerViewMode = {},
                     onOpenFavoritesPicker = {},
@@ -472,30 +431,12 @@ class AccessibilityAuditTest {
         listOf(
             "見た目",
             "天気",
-            "電車（別府↔高城）",
             "ジェスチャー・ドロワー",
             "アプリ管理",
             "ホーム設定・診断・ライセンス",
         ).forEach { section ->
             composeRule.onNodeWithText(section).performScrollTo().assertIsDisplayed()
         }
-    }
-
-    @Test
-    fun `settings timetable editor meets 48dp touch targets at 1_3x and 1_5x`() {
-        renderSettingsScreen(SettingsSubScreen.TIMETABLE_EDITOR, 1.5f)
-        composeRule.onNodeWithText("便を追加")
-            .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("プリセットに戻す")
-            .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithContentDescription("07:33 臼杵行を削除")
-            .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test

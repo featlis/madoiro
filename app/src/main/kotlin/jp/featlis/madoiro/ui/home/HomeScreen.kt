@@ -77,21 +77,14 @@ import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
-import jp.featlis.madoiro.domain.model.DirectionDecision
-import jp.featlis.madoiro.domain.model.DirectionDecisionSource
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.NextStepInfo
-import jp.featlis.madoiro.domain.model.OitaTransferDisplayMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
-import jp.featlis.madoiro.domain.model.TrainDayType
-import jp.featlis.madoiro.domain.model.TrainDirection
-import jp.featlis.madoiro.domain.model.TrainMetadata
-import jp.featlis.madoiro.domain.model.TrainSchedule
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.domain.model.WmoWeatherCode
@@ -189,31 +182,16 @@ fun HomeScreen(
     weatherSnapshot: WeatherSnapshot? = null,
     nextStepInfo: NextStepInfo? = null,
     nowMillis: Long = 0L,
-    nowMinuteOfDay: Int = 0,
     calendarResult: CalendarReadResult = CalendarReadResult.PermissionDenied,
-    directionDecision: DirectionDecision = DirectionDecision(
-        TrainDirection.BEPPU_TO_TAKAJO,
-        DirectionDecisionSource.TIME_FALLBACK,
-    ),
-    dayType: TrainDayType = TrainDayType.WEEKDAY,
-    isTempDayTypeOverride: Boolean = false,
-    directOnlyTrainFilter: Boolean = false,
-    trainSchedules: List<TrainSchedule> = emptyList(),
-    trainMetadata: TrainMetadata? = null,
     isNextStepDetailOpen: Boolean = false,
     isRefreshingWeather: Boolean = false,
     onOpenNextStepDetail: () -> Unit = {},
     onCloseNextStepDetail: () -> Unit = {},
-    onSelectTrainDirection: (TrainDirection?) -> Unit = {},
-    onToggleTempDayType: () -> Unit = {},
-    onToggleDirectOnlyTrain: (Boolean) -> Unit = {},
     onRefreshWeather: () -> Unit = {},
     onRequestCalendarPermission: () -> Unit = {},
-    onOpenOpenMeteoAttribution: () -> Unit = {},
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
     onSelectFixedCityId: (String) -> Unit = {},
-    onSelectTrainAutoPriority: (Boolean) -> Unit = {},
     zoneId: ZoneId = ZoneId.systemDefault(),
     isSettingsOpen: Boolean = false,
     settingsSubScreen: SettingsSubScreen = SettingsSubScreen.ROOT,
@@ -221,11 +199,6 @@ fun HomeScreen(
     onCloseSettings: () -> Unit = {},
     onSelectSettingsSubScreen: (SettingsSubScreen) -> Unit = {},
     onSaveCustomCity: (String, Double, Double) -> Unit = { _, _, _ -> },
-    onSelectOitaTransferDisplayMode: (OitaTransferDisplayMode) -> Unit = {},
-    onAddUserTrain: (TrainDirection, TrainDayType, Int, Int?, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
-    onUpdateTrain: (TrainSchedule) -> Unit = {},
-    onDeleteTrain: (TrainSchedule) -> Unit = {},
-    onResetTrainPreset: (TrainDirection, TrainDayType) -> Unit = { _, _ -> },
 ) {
     val animationsEnabled = !motionEnvironment.isAnimatorDisabled
     val targetNonAmbientLight = if (ambientController.isAmbient) 0f else 1f
@@ -567,8 +540,6 @@ fun HomeScreen(
                     subScreen = settingsSubScreen,
                     appearanceSettings = appearanceSettings,
                     contextSettings = contextSettings,
-                    trainSchedules = trainSchedules,
-                    trainMetadata = trainMetadata,
                     favoriteApps = favoriteApps,
                     hiddenApps = hiddenApps,
                     probeResult = probeResult,
@@ -592,13 +563,6 @@ fun HomeScreen(
                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                     onSelectFixedCityId = onSelectFixedCityId,
                     onSaveCustomCity = onSaveCustomCity,
-                    onOpenOpenMeteoAttribution = onOpenOpenMeteoAttribution,
-                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
-                    onSelectOitaTransferDisplayMode = onSelectOitaTransferDisplayMode,
-                    onAddUserTrain = onAddUserTrain,
-                    onUpdateTrain = onUpdateTrain,
-                    onDeleteTrain = onDeleteTrain,
-                    onResetTrainPreset = onResetTrainPreset,
                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                     onSelectDrawerViewMode = onSelectDrawerViewMode,
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
@@ -647,7 +611,6 @@ fun HomeScreen(
                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                     onSelectFixedCityId = onSelectFixedCityId,
-                    onSelectTrainAutoPriority = onSelectTrainAutoPriority,
                     onOpenSettings = onOpenSettings,
                 )
             }
@@ -656,23 +619,12 @@ fun HomeScreen(
                 NextStepDetailSheet(
                     palette = palette,
                     nowMillis = nowMillis,
-                    nowMinuteOfDay = nowMinuteOfDay,
                     calendarResult = calendarResult,
-                    directionDecision = directionDecision,
-                    dayType = dayType,
-                    isTempDayTypeOverride = isTempDayTypeOverride,
-                    directOnlyFilter = directOnlyTrainFilter,
-                    allSchedules = trainSchedules,
-                    trainMetadata = trainMetadata,
                     weatherSnapshot = weatherSnapshot,
                     isRefreshingWeather = isRefreshingWeather,
                     onDismiss = onCloseNextStepDetail,
-                    onSelectDirection = onSelectTrainDirection,
-                    onToggleTempDayType = onToggleTempDayType,
-                    onToggleDirectOnly = onToggleDirectOnlyTrain,
                     onRefreshWeather = onRefreshWeather,
                     onRequestCalendarPermission = onRequestCalendarPermission,
-                    onOpenOpenMeteoAttribution = onOpenOpenMeteoAttribution,
                     zoneId = zoneId,
                 )
             }
@@ -1158,7 +1110,7 @@ private fun NextStepLine(
     isAmbient: Boolean,
     onClick: () -> Unit,
 ) {
-    val lineText = nextStepInfo?.headline ?: "今日の予定・電車を確認"
+    val lineText = nextStepInfo?.headline ?: "今日の予定・天気を確認"
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1178,7 +1130,7 @@ private fun NextStepLine(
         Text(
             text = lineText,
             style = MaterialTheme.typography.bodySmall,
-            fontWeight = if (nextStepInfo?.hasOitaTransferTag == true) FontWeight.Medium else FontWeight.Normal,
+            fontWeight = FontWeight.Normal,
             color = Color(palette.secondaryInkArgb),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

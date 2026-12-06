@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import jp.featlis.madoiro.domain.context.CalendarEventBucketer
 import jp.featlis.madoiro.domain.model.CalendarEventItem
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 
 class CalendarEventRepository(
     private val context: Context,
@@ -31,17 +33,22 @@ class CalendarEventRepository(
         }
 
         val todayStartMillis = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
-        val tomorrowStartMillis = today.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
         val tomorrowEndMillis = today.plusDays(2).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+        val utcTodayStartMillis = today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val utcTomorrowEndMillis = today.plusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() - 1L
+
+        val queryStartMillis = minOf(todayStartMillis, utcTodayStartMillis)
+        val queryEndMillis = maxOf(tomorrowEndMillis, utcTomorrowEndMillis)
 
         val events = runCatching {
-            queryInstances(todayStartMillis, tomorrowEndMillis)
+            queryInstances(queryStartMillis, queryEndMillis)
         }.getOrDefault(emptyList())
 
-        val todayList = events.filter { it.startMillis < tomorrowStartMillis && it.endMillis > todayStartMillis }
-            .sortedBy { it.startMillis }
-        val tomorrowList = events.filter { it.startMillis >= tomorrowStartMillis }
-            .sortedBy { it.startMillis }
+        val (todayList, tomorrowList) = CalendarEventBucketer.bucketEvents(
+            events = events,
+            today = today,
+            zoneId = zoneId,
+        )
 
         CalendarReadResult.Events(
             todayEvents = todayList,
@@ -72,7 +79,6 @@ class CalendarEventRepository(
 
             while (c.moveToNext()) {
                 val isAllDay = idxAllDay >= 0 && c.getInt(idxAllDay) == 1
-                if (isAllDay) continue
 
                 val attendeeStatus = if (idxAttendeeStatus >= 0) c.getInt(idxAttendeeStatus) else 0
                 if (attendeeStatus == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
@@ -90,7 +96,7 @@ class CalendarEventRepository(
                         title = title,
                         startMillis = begin,
                         endMillis = end,
-                        isAllDay = false,
+                        isAllDay = isAllDay,
                         location = location,
                     ),
                 )

@@ -91,37 +91,7 @@ interface MadoiroDao {
         return existingFavorite
     }
 
-    // --- Train schedules (Step 3) ---
-
-    @Query("SELECT * FROM train_schedules ORDER BY departureMinutes ASC")
-    fun observeTrainSchedules(): Flow<List<TrainScheduleEntity>>
-
-    @Query("SELECT * FROM train_schedules ORDER BY departureMinutes ASC")
-    suspend fun getAllTrainSchedules(): List<TrainScheduleEntity>
-
-    @Query("SELECT * FROM train_schedules WHERE origin = 'PRESET'")
-    suspend fun getPresetTrainSchedules(): List<TrainScheduleEntity>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertTrainSchedule(item: TrainScheduleEntity): Long
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertTrainSchedules(items: List<TrainScheduleEntity>)
-
-    @Query("DELETE FROM train_schedules WHERE id IN (:ids)")
-    suspend fun deleteTrainSchedulesByIds(ids: List<Long>)
-
-    @Query("DELETE FROM train_schedules WHERE origin = 'PRESET'")
-    suspend fun deleteAllPresetTrainSchedules()
-
-    @Query(
-        "DELETE FROM train_schedules WHERE origin = 'PRESET' " +
-            "AND (:direction IS NULL OR direction = :direction) " +
-            "AND (:dayType IS NULL OR dayType = :dayType)",
-    )
-    suspend fun deletePresetTrainSchedules(direction: String?, dayType: String?)
-
-    // --- Weather cache (Step 3) ---
+    // --- Weather cache ---
 
     @Query("SELECT * FROM weather_cache WHERE id = 1 LIMIT 1")
     fun observeWeatherCache(): Flow<WeatherCacheEntity?>

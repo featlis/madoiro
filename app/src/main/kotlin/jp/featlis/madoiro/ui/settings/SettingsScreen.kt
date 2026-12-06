@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
@@ -70,15 +69,10 @@ import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
-import jp.featlis.madoiro.domain.model.OitaTransferDisplayMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
 import jp.featlis.madoiro.domain.model.TimeScene
-import jp.featlis.madoiro.domain.model.TrainDayType
-import jp.featlis.madoiro.domain.model.TrainDirection
-import jp.featlis.madoiro.domain.model.TrainMetadata
-import jp.featlis.madoiro.domain.model.TrainSchedule
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.LightRippleIndication
@@ -89,7 +83,6 @@ import kotlin.math.roundToInt
 
 enum class SettingsSubScreen {
     ROOT,
-    TIMETABLE_EDITOR,
     FAVORITES_MANAGER,
     HIDDEN_APPS,
 }
@@ -101,8 +94,6 @@ fun SettingsScreen(
     subScreen: SettingsSubScreen,
     appearanceSettings: AppearanceSettings,
     contextSettings: ContextSettings,
-    trainSchedules: List<TrainSchedule>,
-    trainMetadata: TrainMetadata?,
     favoriteApps: List<AppEntry>,
     hiddenApps: List<AppEntry>,
     probeResult: QueriesProbeResult,
@@ -123,13 +114,6 @@ fun SettingsScreen(
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
     onSelectFixedCityId: (String) -> Unit,
     onSaveCustomCity: (String, Double, Double) -> Unit,
-    onOpenOpenMeteoAttribution: () -> Unit,
-    onSelectTrainAutoPriority: (Boolean) -> Unit,
-    onSelectOitaTransferDisplayMode: (OitaTransferDisplayMode) -> Unit,
-    onAddUserTrain: (TrainDirection, TrainDayType, Int, Int?, String, String, Boolean) -> Unit,
-    onUpdateTrain: (TrainSchedule) -> Unit,
-    onDeleteTrain: (TrainSchedule) -> Unit,
-    onResetTrainPreset: (TrainDirection, TrainDayType) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
     onOpenFavoritesPicker: () -> Unit,
@@ -225,7 +209,6 @@ fun SettingsScreen(
 
                     val titleText = when (subScreen) {
                         SettingsSubScreen.ROOT -> "設定"
-                        SettingsSubScreen.TIMETABLE_EDITOR -> "時刻表を編集"
                         SettingsSubScreen.FAVORITES_MANAGER -> "お気に入り管理"
                         SettingsSubScreen.HIDDEN_APPS -> "非表示アプリ"
                     }
@@ -249,7 +232,6 @@ fun SettingsScreen(
                                 formattedTime = formattedTime,
                                 appearanceSettings = appearanceSettings,
                                 contextSettings = contextSettings,
-                                trainMetadata = trainMetadata,
                                 favoriteApps = favoriteApps,
                                 hiddenApps = hiddenApps,
                                 probeResult = probeResult,
@@ -266,9 +248,6 @@ fun SettingsScreen(
                                 onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                                 onSelectFixedCityId = onSelectFixedCityId,
                                 onSaveCustomCity = onSaveCustomCity,
-                                onOpenOpenMeteoAttribution = onOpenOpenMeteoAttribution,
-                                onSelectTrainAutoPriority = onSelectTrainAutoPriority,
-                                onSelectOitaTransferDisplayMode = onSelectOitaTransferDisplayMode,
                                 onSelectSwipeDownAction = onSelectSwipeDownAction,
                                 onSelectDrawerViewMode = onSelectDrawerViewMode,
                                 onRequestDefaultHome = onRequestDefaultHome,
@@ -277,17 +256,6 @@ fun SettingsScreen(
                                 onLaunchSampleApp = onLaunchSampleApp,
                                 onOpenSafeMode = onOpenSafeMode,
                                 onTriggerTestCrash = onTriggerTestCrash,
-                            )
-                        }
-
-                        SettingsSubScreen.TIMETABLE_EDITOR -> {
-                            TimetableEditorScreen(
-                                palette = palette,
-                                allSchedules = trainSchedules,
-                                onAddUserTrain = onAddUserTrain,
-                                onUpdateTrain = onUpdateTrain,
-                                onDeleteTrain = onDeleteTrain,
-                                onResetPreset = onResetTrainPreset,
                             )
                         }
 
@@ -324,7 +292,6 @@ private fun SettingsRootContent(
     formattedTime: String,
     appearanceSettings: AppearanceSettings,
     contextSettings: ContextSettings,
-    trainMetadata: TrainMetadata?,
     favoriteApps: List<AppEntry>,
     hiddenApps: List<AppEntry>,
     probeResult: QueriesProbeResult,
@@ -341,9 +308,6 @@ private fun SettingsRootContent(
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
     onSelectFixedCityId: (String) -> Unit,
     onSaveCustomCity: (String, Double, Double) -> Unit,
-    onOpenOpenMeteoAttribution: () -> Unit,
-    onSelectTrainAutoPriority: (Boolean) -> Unit,
-    onSelectOitaTransferDisplayMode: (OitaTransferDisplayMode) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
     onRequestDefaultHome: () -> Unit,
@@ -440,7 +404,7 @@ private fun SettingsRootContent(
                 title = "背景スタイル",
                 palette = palette,
                 options = listOf(
-                    BackgroundStyle.BEPPU_BAY to "別府湾の窓",
+                    BackgroundStyle.BEPPU_BAY to "窓表示",
                     BackgroundStyle.WALLPAPER_PHOTO to "端末の壁紙写真",
                 ),
                 selected = appearanceSettings.backgroundStyle,
@@ -627,73 +591,18 @@ private fun SettingsRootContent(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clickable(
-                        role = Role.Button,
-                        onClick = onOpenOpenMeteoAttribution,
-                    ),
+                    .heightIn(min = 48.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
                     text = "Weather data by Open-Meteo.com (CC BY 4.0)",
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        textDecoration = TextDecoration.Underline,
-                    ),
+                    style = MaterialTheme.typography.bodySmall,
                     color = secondaryInk,
                 )
             }
         }
 
-        // 3. 電車（別府↔高城）
-        SettingsSectionCard(palette = palette, title = "電車（別府↔高城）") {
-            SettingsChipGroup(
-                title = "次の予定行で電車を自動優先",
-                palette = palette,
-                options = listOf(
-                    true to "オン",
-                    false to "オフ",
-                ),
-                selected = contextSettings.trainAutoPriority,
-                onSelect = onSelectTrainAutoPriority,
-            )
-
-            SettingsChipGroup(
-                title = "大分乗換の表示方法",
-                palette = palette,
-                options = listOf(
-                    OitaTransferDisplayMode.DIRECT_GAP_ONLY to "直通の間が空く時のみ",
-                    OitaTransferDisplayMode.ALWAYS_CHRONOLOGICAL to "常に時系列",
-                    OitaTransferDisplayMode.DETAIL_SHEET_ONLY to "詳細シートのみ",
-                ),
-                selected = contextSettings.oitaTransferDisplayMode,
-                onSelect = onSelectOitaTransferDisplayMode,
-            )
-
-            Text(
-                text = "別府・高城の約4.5km圏内では位置優先で向きを自動判定し、圏外や未許可時は16:30ルール・内閣府2026–2028祝日表で判定します。",
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryInk,
-            )
-            Text(
-                text = "時刻表データ: ${trainMetadata?.source ?: "JR九州公式駅別時刻表"} (${trainMetadata?.fetchedAt ?: "2026-12-06"})",
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryInk,
-            )
-
-            OutlinedButton(
-                onClick = { onSelectSubScreen(SettingsSubScreen.TIMETABLE_EDITOR) },
-                shape = RoundedCornerShape(MadoiroShapeTokens.TileCorner),
-                border = BorderStroke(1.dp, accent),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-            ) {
-                Text(text = "時刻表を編集", fontWeight = FontWeight.Medium)
-            }
-        }
-
-        // 4. ジェスチャー・ドロワー
+        // 3. ジェスチャー・ドロワー
         SettingsSectionCard(palette = palette, title = "ジェスチャー・ドロワー") {
             SettingsChipGroup(
                 title = "下スワイプ動作",
@@ -1002,7 +911,7 @@ private fun SettingsRootContent(
                     color = bodyInk,
                 )
                 Text(
-                    text = "Open-Meteo Weather API (CC BY 4.0) / JR九州公式駅別時刻表プリセット内蔵",
+                    text = "Open-Meteo Weather API (CC BY 4.0)",
                     style = MaterialTheme.typography.bodySmall,
                     color = secondaryInk,
                 )
