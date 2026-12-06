@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,6 +51,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -323,6 +322,7 @@ private fun PortraitHomeLayout(
             )
             TuneSheetButton(
                 palette = palette,
+                isAmbient = isAmbient,
                 animationsEnabled = animationsEnabled,
                 nonAmbientUiAlpha = nonAmbientUiAlpha,
                 onClick = onOpenControlSheet,
@@ -348,6 +348,7 @@ private fun PortraitHomeLayout(
 
         EmptyFavoritesGuideCard(
             palette = palette,
+            isAmbient = isAmbient,
             animationsEnabled = animationsEnabled,
             nonAmbientUiAlpha = nonAmbientUiAlpha,
             onChooseApps = onFavoritesCtaClick,
@@ -357,6 +358,7 @@ private fun PortraitHomeLayout(
 
         SearchEntryBar(
             palette = palette,
+            isAmbient = isAmbient,
             animationsEnabled = animationsEnabled,
             nonAmbientUiAlpha = nonAmbientUiAlpha,
             onClick = onSearchBarClick,
@@ -420,8 +422,7 @@ private fun LandscapeHomeLayout(
         Column(
             modifier = Modifier
                 .weight(0.46f)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -430,25 +431,41 @@ private fun LandscapeHomeLayout(
             ) {
                 TuneSheetButton(
                     palette = palette,
+                    isAmbient = isAmbient,
                     animationsEnabled = animationsEnabled,
                     nonAmbientUiAlpha = nonAmbientUiAlpha,
                     onClick = onOpenControlSheet,
                 )
             }
 
-            EmptyFavoritesGuideCard(
-                palette = palette,
-                animationsEnabled = animationsEnabled,
-                nonAmbientUiAlpha = nonAmbientUiAlpha,
-                onChooseApps = onFavoritesCtaClick,
-            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    EmptyFavoritesGuideCard(
+                        palette = palette,
+                        isAmbient = isAmbient,
+                        animationsEnabled = animationsEnabled,
+                        nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        onChooseApps = onFavoritesCtaClick,
+                    )
 
-            SearchEntryBar(
-                palette = palette,
-                animationsEnabled = animationsEnabled,
-                nonAmbientUiAlpha = nonAmbientUiAlpha,
-                onClick = onSearchBarClick,
-            )
+                    SearchEntryBar(
+                        palette = palette,
+                        isAmbient = isAmbient,
+                        animationsEnabled = animationsEnabled,
+                        nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        onClick = onSearchBarClick,
+                    )
+                }
+            }
         }
     }
 }
@@ -488,6 +505,7 @@ private fun ClockAndDateBlock(
 @Composable
 private fun TuneSheetButton(
     palette: ResolvedScenePalette,
+    isAmbient: Boolean,
     animationsEnabled: Boolean,
     nonAmbientUiAlpha: Float,
     onClick: () -> Unit,
@@ -507,6 +525,7 @@ private fun TuneSheetButton(
             .size(48.dp)
             .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
             .clickable(
+                enabled = !isAmbient,
                 interactionSource = interactionSource,
                 indication = ripple,
                 role = Role.Button,
@@ -514,6 +533,7 @@ private fun TuneSheetButton(
             )
             .semantics {
                 contentDescription = "見た目と診断を開く"
+                if (isAmbient) disabled()
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -544,6 +564,7 @@ private fun NextStepLine(
 @Composable
 private fun EmptyFavoritesGuideCard(
     palette: ResolvedScenePalette,
+    isAmbient: Boolean,
     animationsEnabled: Boolean,
     nonAmbientUiAlpha: Float,
     onChooseApps: () -> Unit,
@@ -603,11 +624,15 @@ private fun EmptyFavoritesGuideCard(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(MadoiroShapeTokens.CardCorner))
                     .clickable(
+                        enabled = !isAmbient,
                         interactionSource = buttonInteraction,
                         indication = buttonRipple,
                         role = Role.Button,
                         onClick = onChooseApps,
-                    ),
+                    )
+                    .semantics {
+                        if (isAmbient) disabled()
+                    },
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -634,6 +659,7 @@ private fun EmptyFavoritesGuideCard(
 @Composable
 private fun SearchEntryBar(
     palette: ResolvedScenePalette,
+    isAmbient: Boolean,
     animationsEnabled: Boolean,
     nonAmbientUiAlpha: Float,
     onClick: () -> Unit,
@@ -667,11 +693,15 @@ private fun SearchEntryBar(
             .background(cardColor, shape)
             .border(width = 1.5.dp, brush = ribbonBrush, shape = shape)
             .clickable(
+                enabled = !isAmbient,
                 interactionSource = interactionSource,
                 indication = ripple,
                 role = Role.Button,
                 onClick = onClick,
             )
+            .semantics {
+                if (isAmbient) disabled()
+            }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

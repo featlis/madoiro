@@ -101,6 +101,8 @@ class ScenePaletteContrastTest {
         var worstBoundaryText = Double.POSITIVE_INFINITY
         var worstWallpaperClock = Double.POSITIVE_INFINITY
         var worstWallpaperText = Double.POSITIVE_INFINITY
+        var worstWallpaperBoundaryClock = Double.POSITIVE_INFINITY
+        var worstWallpaperBoundaryText = Double.POSITIVE_INFINITY
         var worstAccentOnCard = Double.POSITIVE_INFINITY
 
         fun checkPalette(
@@ -145,9 +147,14 @@ class ScenePaletteContrastTest {
                         orbAlpha = orbAlpha,
                     )
                     val secondaryOnSkyCr = WcagContrast.contrastRatio(palette.secondaryInkArgb, skyTextBg)
+                    val hintOnSkyCr = WcagContrast.contrastRatio(palette.hintInkArgb, skyTextBg)
                     assertTrue(
                         "[$category ${palette.activeScene}] Secondary on sky CR=${format(secondaryOnSkyCr)} < 5.20",
                         secondaryOnSkyCr >= 5.20,
+                    )
+                    assertTrue(
+                        "[$category ${palette.activeScene}] Hint on sky CR=${format(hintOnSkyCr)} < 5.20",
+                        hintOnSkyCr >= 5.20,
                     )
 
                     val cardBg = ArgbColor.compositeOver(
@@ -193,6 +200,7 @@ class ScenePaletteContrastTest {
 
                     val minTextThis = minOf(
                         secondaryOnSkyCr,
+                        hintOnSkyCr,
                         bodyOnCardCr,
                         secondaryOnCardCr,
                         hintOnCardCr,
@@ -218,6 +226,10 @@ class ScenePaletteContrastTest {
                         "wallpaper" -> {
                             worstWallpaperClock = minOf(worstWallpaperClock, clockCr)
                             worstWallpaperText = minOf(worstWallpaperText, minTextThis)
+                        }
+                        "wallpaperBoundary" -> {
+                            worstWallpaperBoundaryClock = minOf(worstWallpaperBoundaryClock, clockCr)
+                            worstWallpaperBoundaryText = minOf(worstWallpaperBoundaryText, minTextThis)
                         }
                     }
                 }
@@ -296,6 +308,39 @@ class ScenePaletteContrastTest {
             }
         }
 
+        // 4. Wallpaper photo mode across all 5 boundary transitions (31 steps + hysteresis)
+        for (boundary in boundaries) {
+            for (offset in -15..15) {
+                val minute = boundary + offset
+                val prevOptions: List<Boolean?> = if (abs(offset) <= 2) {
+                    listOf(null, true, false)
+                } else {
+                    listOf(null)
+                }
+                for (prevLight in prevOptions) {
+                    for (intensity in LightIntensity.entries) {
+                        for (accentPref in accentPreferences) {
+                            for ((_, sample) in wallpaperPresets) {
+                                val palette = ScenePaletteResolver.resolve(
+                                    minuteOfDay = minute,
+                                    settings = AppearanceSettings(
+                                        sceneMode = SceneMode.AUTO,
+                                        lightIntensity = intensity,
+                                        lightMotion = LightMotion.DRIFT,
+                                        backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                                        accentPreference = accentPref,
+                                    ),
+                                    wallpaperSample = sample,
+                                    previousIsLight = prevLight,
+                                )
+                                checkPalette(palette, sample.sampleBackgroundsArgb, "wallpaperBoundary")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         println("=== ScenePaletteContrastTest Summary ===")
         for (scene in TimeScene.entries) {
             println(
@@ -308,6 +353,7 @@ class ScenePaletteContrastTest {
             "Global Worst | steady(clock=${format(worstSteadyClock)}, text=${format(worstSteadyText)}) | " +
                 "boundary(clock=${format(worstBoundaryClock)}, text=${format(worstBoundaryText)}) | " +
                 "wallpaper(clock=${format(worstWallpaperClock)}, text=${format(worstWallpaperText)}) | " +
+                "wallpaperBoundary(clock=${format(worstWallpaperBoundaryClock)}, text=${format(worstWallpaperBoundaryText)}) | " +
                 "accentOnCard=${format(worstAccentOnCard)}",
         )
     }

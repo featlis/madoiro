@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color as AndroidColor
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -309,6 +310,7 @@ class MainActivity : ComponentActivity() {
         fallbackBgArgb: Int,
     ) {
         if (backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO) {
+            window.setFormat(PixelFormat.TRANSLUCENT)
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
             window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
         } else {
