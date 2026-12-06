@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.domain.model.WeatherIconKind
 
 object MadoiroIcons {
 
@@ -310,5 +311,219 @@ object MadoiroIcons {
                 close()
             }
         }.build()
+    }
+
+    val WeatherSunIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherSunIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                // Core sun disc
+                moveTo(12f, 7.5f)
+                arcToRelative(4.5f, 4.5f, 0f, true, false, 0f, 9f)
+                arcToRelative(4.5f, 4.5f, 0f, true, false, 0f, -9f)
+                close()
+                // 4 cardinal + 4 diagonal geometric rays
+                moveTo(11.2f, 2.5f)
+                horizontalLineTo(12.8f)
+                verticalLineTo(5.2f)
+                horizontalLineTo(11.2f)
+                close()
+                moveTo(11.2f, 18.8f)
+                horizontalLineTo(12.8f)
+                verticalLineTo(21.5f)
+                horizontalLineTo(11.2f)
+                close()
+                moveTo(2.5f, 11.2f)
+                horizontalLineTo(5.2f)
+                verticalLineTo(12.8f)
+                horizontalLineTo(2.5f)
+                close()
+                moveTo(18.8f, 11.2f)
+                horizontalLineTo(21.5f)
+                verticalLineTo(12.8f)
+                horizontalLineTo(18.8f)
+                close()
+                moveTo(5.2f, 6.3f)
+                lineTo(6.3f, 5.2f)
+                lineTo(8.1f, 7.0f)
+                lineTo(7.0f, 8.1f)
+                close()
+                moveTo(15.9f, 17.0f)
+                lineTo(17.0f, 15.9f)
+                lineTo(18.8f, 17.7f)
+                lineTo(17.7f, 18.8f)
+                close()
+                moveTo(17.7f, 5.2f)
+                lineTo(18.8f, 6.3f)
+                lineTo(17.0f, 8.1f)
+                lineTo(15.9f, 7.0f)
+                close()
+                moveTo(7.0f, 15.9f)
+                lineTo(8.1f, 17.0f)
+                lineTo(6.3f, 18.8f)
+                lineTo(5.2f, 17.7f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeatherPartlyCloudyIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherPartlyCloudyIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            // Small sun upper-left
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(9f, 5.5f)
+                arcToRelative(3.2f, 3.2f, 0f, true, false, 0f, 6.4f)
+                arcToRelative(3.2f, 3.2f, 0f, true, false, 0f, -6.4f)
+                close()
+            }
+            // Calm cloud lower-right
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(8.5f, 18.5f)
+                horizontalLineTo(18.0f)
+                arcToRelative(3.0f, 3.0f, 0f, false, false, 0.4f, -5.97f)
+                arcToRelative(4.2f, 4.2f, 0f, false, false, -8.0f, -0.73f)
+                arcToRelative(3.3f, 3.3f, 0f, false, false, -1.9f, 6.7f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeatherCloudyIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherCloudyIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(7.2f, 18.0f)
+                horizontalLineTo(17.5f)
+                arcToRelative(3.5f, 3.5f, 0f, false, false, 0.5f, -6.96f)
+                arcToRelative(5.0f, 5.0f, 0f, false, false, -9.6f, -1.14f)
+                arcToRelative(4.0f, 4.0f, 0f, false, false, -1.2f, 8.1f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeatherRainIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherRainIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                // Cloud
+                moveTo(7.2f, 14.5f)
+                horizontalLineTo(17.5f)
+                arcToRelative(3.2f, 3.2f, 0f, false, false, 0.45f, -6.36f)
+                arcToRelative(4.6f, 4.6f, 0f, false, false, -8.95f, -1.0f)
+                arcToRelative(3.7f, 3.7f, 0f, false, false, -1.8f, 7.36f)
+                close()
+                // Three slanted rain drops
+                moveTo(8.2f, 16.5f)
+                lineTo(9.7f, 16.5f)
+                lineTo(8.5f, 20.5f)
+                lineTo(7.0f, 20.5f)
+                close()
+                moveTo(12.2f, 16.5f)
+                lineTo(13.7f, 16.5f)
+                lineTo(12.5f, 20.5f)
+                lineTo(11.0f, 20.5f)
+                close()
+                moveTo(16.2f, 16.5f)
+                lineTo(17.7f, 16.5f)
+                lineTo(16.5f, 20.5f)
+                lineTo(15.0f, 20.5f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeatherSnowIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherSnowIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                // Cloud
+                moveTo(7.2f, 14.5f)
+                horizontalLineTo(17.5f)
+                arcToRelative(3.2f, 3.2f, 0f, false, false, 0.45f, -6.36f)
+                arcToRelative(4.6f, 4.6f, 0f, false, false, -8.95f, -1.0f)
+                arcToRelative(3.7f, 3.7f, 0f, false, false, -1.8f, 7.36f)
+                close()
+                // Three geometric diamond flakes
+                moveTo(8.5f, 16.8f)
+                lineTo(9.8f, 18.3f)
+                lineTo(8.5f, 19.8f)
+                lineTo(7.2f, 18.3f)
+                close()
+                moveTo(12.5f, 16.8f)
+                lineTo(13.8f, 18.3f)
+                lineTo(12.5f, 19.8f)
+                lineTo(11.2f, 18.3f)
+                close()
+                moveTo(16.5f, 16.8f)
+                lineTo(17.8f, 18.3f)
+                lineTo(16.5f, 19.8f)
+                lineTo(15.2f, 18.3f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeatherStormIcon: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WeatherStormIcon",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(fill = SolidColor(Color.Black)) {
+                // Cloud
+                moveTo(7.2f, 14.0f)
+                horizontalLineTo(17.5f)
+                arcToRelative(3.2f, 3.2f, 0f, false, false, 0.45f, -6.36f)
+                arcToRelative(4.6f, 4.6f, 0f, false, false, -8.95f, -1.0f)
+                arcToRelative(3.7f, 3.7f, 0f, false, false, -1.8f, 7.36f)
+                close()
+                // Geometric bolt
+                moveTo(12.8f, 14.5f)
+                lineTo(9.8f, 18.5f)
+                horizontalLineTo(12.2f)
+                lineTo(11.2f, 21.5f)
+                lineTo(15.2f, 17.0f)
+                horizontalLineTo(12.7f)
+                close()
+            }
+        }.build()
+    }
+
+    fun weatherIcon(kind: WeatherIconKind): ImageVector = when (kind) {
+        WeatherIconKind.CLEAR -> WeatherSunIcon
+        WeatherIconKind.PARTLY_CLOUDY -> WeatherPartlyCloudyIcon
+        WeatherIconKind.CLOUDY -> WeatherCloudyIcon
+        WeatherIconKind.RAIN -> WeatherRainIcon
+        WeatherIconKind.SNOW -> WeatherSnowIcon
+        WeatherIconKind.STORM -> WeatherStormIcon
     }
 }
