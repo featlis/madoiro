@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Madoiro" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.Madoiro.SafeMode" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
