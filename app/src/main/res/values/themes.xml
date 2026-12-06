@@ -5,6 +5,7 @@
     </style>
 
     <style name="Theme.Madoiro.SafeMode" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/safe_mode_background</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

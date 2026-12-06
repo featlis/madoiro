@@ -3,7 +3,6 @@
     android:id="@+id/safe_mode_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F6F2E8"
     android:fillViewport="true">
 
     <LinearLayout
@@ -16,7 +15,7 @@
             android:id="@+id/safe_mode_title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Madoiro セーフモード"
+            android:text="@string/safe_mode_title"
             android:textColor="#182420"
             android:textSize="24sp"
             android:textStyle="bold" />
@@ -27,7 +26,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:lineSpacingMultiplier="1.3"
-            android:text="短時間に連続した終了または復旧確認のため、最小構成のセーフモードで起動しました。ここから標準ホームアプリへ戻すか、Madoiro の設定とキャッシュを初期化できます（端末内の他アプリは消えません）。"
+            android:text="@string/safe_mode_description"
             android:textColor="#22302A"
             android:textSize="14sp" />
 
@@ -38,7 +37,7 @@
             android:layout_marginTop="20dp"
             android:backgroundTint="#9A5A28"
             android:minHeight="48dp"
-            android:text="標準ホームアプリへ戻す"
+            android:text="@string/safe_mode_restore_home"
             android:textAllCaps="false"
             android:textColor="#FFFFFF" />
 
@@ -49,7 +48,7 @@
             android:layout_marginTop="12dp"
             android:backgroundTint="#E8DFCF"
             android:minHeight="48dp"
-            android:text="設定とデータをリセットして再起動"
+            android:text="@string/safe_mode_reset_and_restart"
             android:textAllCaps="false"
             android:textColor="#182420" />
 
@@ -60,7 +59,7 @@
             android:layout_marginTop="12dp"
             android:backgroundTint="#E8DFCF"
             android:minHeight="48dp"
-            android:text="直前のクラッシュログをコピー"
+            android:text="@string/safe_mode_copy_crash_log"
             android:textAllCaps="false"
             android:textColor="#182420" />
 
@@ -68,26 +67,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="直前のクラッシュログ"
+            android:text="@string/safe_mode_crash_log_label"
             android:textColor="#182420"
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <ScrollView
+        <TextView
+            android:id="@+id/safe_mode_crash_log"
             android:layout_width="match_parent"
-            android:layout_height="240dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:background="#ECE6D8"
-            android:padding="12dp">
-
-            <TextView
-                android:id="@+id/safe_mode_crash_log"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fontFamily="monospace"
-                android:textColor="#22302A"
-                android:textIsSelectable="true"
-                android:textSize="12sp" />
-        </ScrollView>
+            android:fontFamily="monospace"
+            android:minHeight="160dp"
+            android:padding="12dp"
+            android:textColor="#22302A"
+            android:textIsSelectable="true"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>
