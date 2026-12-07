@@ -9,10 +9,21 @@ class FavoritesCapacityCalculatorTest {
     @Test
     fun `computeVisibleCount scales with available height and leaves zero when too small`() {
         assertEquals(0, FavoritesCapacityCalculator.computeVisibleCount(0f, 1f))
-        assertEquals(0, FavoritesCapacityCalculator.computeVisibleCount(40f, 1f))
-        assertEquals(1, FavoritesCapacityCalculator.computeVisibleCount(52f, 1f))
+        assertEquals(0, FavoritesCapacityCalculator.computeVisibleCount(52f, 1f))
+        assertEquals(1, FavoritesCapacityCalculator.computeVisibleCount(56f, 1f))
         assertEquals(4, FavoritesCapacityCalculator.computeVisibleCount(256f, 1f))
-        assertEquals(8, FavoritesCapacityCalculator.computeVisibleCount(480f, 1f))
+        assertEquals(7, FavoritesCapacityCalculator.computeVisibleCount(480f, 1f))
+        assertEquals(8, FavoritesCapacityCalculator.computeVisibleCount(490f, 1f))
+    }
+
+    @Test
+    fun `computeVisibleCount handles small fontScale and non-finite bounds safely`() {
+        val smallFontCount = FavoritesCapacityCalculator.computeVisibleCount(270f, fontScale = 0.85f)
+        assertTrue("Expected compact rows under 0.85x fontScale", smallFontCount >= 5)
+        assertEquals(0, FavoritesCapacityCalculator.computeVisibleCount(Float.NaN, 1f))
+        assertEquals(0, FavoritesCapacityCalculator.computeVisibleCount(Float.POSITIVE_INFINITY, 1f))
+        assertEquals(FavoritesCapacityCalculator.MAX_REGISTRATION_LIMIT, FavoritesCapacityCalculator.computeVisibleCount(10_000f, 1f))
+        assertEquals(FavoritesCapacityCalculator.MIN_REGISTRATION_LIMIT, FavoritesCapacityCalculator.computeRegistrationLimit(Float.NaN))
     }
 
     @Test

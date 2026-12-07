@@ -9,7 +9,7 @@ import kotlin.math.floor
 object FavoritesCapacityCalculator {
     const val MIN_REGISTRATION_LIMIT = 8
     const val MAX_REGISTRATION_LIMIT = 20
-    const val ROW_HEIGHT_DP = 52f
+    const val ROW_HEIGHT_DP = 56f
     const val ROW_SPACING_DP = 6f
     const val REORDER_HEADER_HEIGHT_DP = 56f
 
@@ -18,21 +18,23 @@ object FavoritesCapacityCalculator {
         fontScale: Float = 1f,
         isReorderMode: Boolean = false,
     ): Int {
+        if (!availableHeightDp.isFinite() || availableHeightDp <= 0f) return 0
         val headerDeduction = if (isReorderMode) REORDER_HEADER_HEIGHT_DP + ROW_SPACING_DP else 0f
         val usableHeight = (availableHeightDp - headerDeduction).coerceAtLeast(0f)
-        if (usableHeight < ROW_HEIGHT_DP) return 0
-        val clampedScale = fontScale.coerceIn(1f, 1.5f)
-        val effectiveRowHeight = ROW_HEIGHT_DP * clampedScale
+        val clampedScale = if (fontScale.isFinite()) fontScale.coerceIn(0.85f, 1.5f) else 1f
+        val effectiveRowHeight = maxOf(48f, ROW_HEIGHT_DP * clampedScale)
+        if (usableHeight < effectiveRowHeight) return 0
         val pitch = effectiveRowHeight + ROW_SPACING_DP
         return floor(((usableHeight + ROW_SPACING_DP) / pitch).toDouble())
             .toInt()
-            .coerceAtLeast(0)
+            .coerceIn(0, MAX_REGISTRATION_LIMIT)
     }
 
     fun computeRegistrationLimit(
         portraitLongEdgeDp: Float,
         fontScale: Float = 1f,
     ): Int {
+        if (!portraitLongEdgeDp.isFinite() || portraitLongEdgeDp <= 0f) return MIN_REGISTRATION_LIMIT
         val estimatedSlotDp = maxOf(
             portraitLongEdgeDp * 0.62f,
             portraitLongEdgeDp - 330f,

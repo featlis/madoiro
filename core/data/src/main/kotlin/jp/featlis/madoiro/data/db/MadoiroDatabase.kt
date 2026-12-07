@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WeatherCacheEntity::class,
     ],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class MadoiroDatabase : RoomDatabase() {
 
@@ -90,17 +90,22 @@ abstract class MadoiroDatabase : RoomDatabase() {
                     DATABASE_NAME,
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                     .also { instance = it }
             }
         }
 
-        @androidx.annotation.VisibleForTesting
-        fun resetForTests() {
+        fun closeAndClearInstance() {
             synchronized(this) {
                 instance?.close()
                 instance = null
             }
+        }
+
+        @androidx.annotation.VisibleForTesting
+        fun resetForTests() {
+            closeAndClearInstance()
         }
     }
 }

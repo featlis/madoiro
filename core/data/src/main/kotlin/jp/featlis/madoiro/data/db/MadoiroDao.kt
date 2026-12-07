@@ -38,6 +38,9 @@ interface MadoiroDao {
     @Query("SELECT * FROM hidden_apps ORDER BY hiddenAtMs DESC")
     fun observeHiddenApps(): Flow<List<HiddenAppEntity>>
 
+    @Query("SELECT * FROM hidden_apps")
+    suspend fun getHiddenAppsSnapshot(): List<HiddenAppEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertHidden(entity: HiddenAppEntity)
 
@@ -50,6 +53,9 @@ interface MadoiroDao {
     @Query("SELECT * FROM app_usage_local")
     fun observeUsage(): Flow<List<AppUsageLocalEntity>>
 
+    @Query("SELECT * FROM app_usage_local")
+    suspend fun getUsageSnapshot(): List<AppUsageLocalEntity>
+
     @Query(
         "SELECT * FROM app_usage_local " +
             "WHERE packageName = :pkg AND className = :cls AND userSerialNumber = :serial LIMIT 1",
@@ -58,6 +64,12 @@ interface MadoiroDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertUsage(entity: AppUsageLocalEntity)
+
+    @Query(
+        "DELETE FROM app_usage_local " +
+            "WHERE packageName = :pkg AND className = :cls AND userSerialNumber = :serial",
+    )
+    suspend fun deleteUsage(pkg: String, cls: String, serial: Long)
 
     @Transaction
     suspend fun replaceFavoritesOrder(orderedKeys: List<AppKey>) {

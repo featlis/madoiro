@@ -1,7 +1,9 @@
 package jp.featlis.madoiro.data.prefs
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
@@ -29,22 +31,29 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val SETTINGS_STORE_NAME = "madoiro_settings"
 
+@Volatile
+private var registeredMirrorPrefs: SharedPreferences? = null
+
 private val Context.madoiroSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
     name = SETTINGS_STORE_NAME,
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+    corruptionHandler = UserSettingsStore.createCorruptionHandler { registeredMirrorPrefs },
 )
 
 class UserSettingsStore(
     private val dataStore: DataStore<Preferences>,
     private val syncMirrorPrefs: SharedPreferences? = null,
 ) {
+    private val hasSyncedAppearanceMirror = AtomicBoolean(false)
+    private val hasSyncedGuideMirror = AtomicBoolean(false)
 
     private val safePrefsFlow: Flow<Preferences> = dataStore.data
         .catch { error ->
-            if (error is IOException) {
+            if (error is IOException || error is CorruptionException) {
+                syncMirrorPrefs?.edit()?.clear()?.apply()
                 emit(emptyPreferences())
             } else {
                 throw error
@@ -53,21 +62,27 @@ class UserSettingsStore(
 
     val appearanceSettings: Flow<AppearanceSettings> = safePrefsFlow
         .map { prefs ->
+            val brightness = (safeGet(prefs, KEY_WALLPAPER_BRIGHTNESS) ?: 0f)
+                .let { if (it.isFinite()) it.coerceIn(-0.50f, 0.50f) else 0f }
+            val overlayOpacity = (safeGet(prefs, KEY_WALLPAPER_OVERLAY_OPACITY) ?: 0.50f)
+                .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0.50f }
             val resolved = AppearanceSettings(
-                sceneMode = parseEnum(prefs[KEY_SCENE_MODE], SceneMode.AUTO),
-                lightIntensity = parseEnum(prefs[KEY_LIGHT_INTENSITY], LightIntensity.MEDIUM),
-                lightMotion = parseEnum(prefs[KEY_LIGHT_MOTION], LightMotion.DRIFT),
-                lightColorMode = parseEnum(prefs[KEY_LIGHT_COLOR_MODE], LightColorMode.TIME_SCENE),
-                ambientClockEmphasis = prefs[KEY_AMBIENT_CLOCK_EMPHASIS] ?: true,
-                backgroundStyle = parseEnum(prefs[KEY_BACKGROUND_STYLE], BackgroundStyle.BEPPU_BAY),
-                accentPreference = parseEnum(prefs[KEY_ACCENT_PREFERENCE], AccentPreference.AUTO_WALLPAPER),
-                monochromeIcons = prefs[KEY_MONOCHROME_ICONS] ?: false,
-                drawerViewMode = parseEnum(prefs[KEY_DRAWER_VIEW_MODE], DrawerViewMode.LIST),
-                orientationLock = parseEnum(prefs[KEY_ORIENTATION_LOCK], OrientationLockMode.AUTO),
-                wallpaperBrightness = (prefs[KEY_WALLPAPER_BRIGHTNESS] ?: 0f).coerceIn(-0.50f, 0.50f),
-                wallpaperOverlayOpacity = (prefs[KEY_WALLPAPER_OVERLAY_OPACITY] ?: 0.50f).coerceIn(0f, 1f),
+                sceneMode = parseEnum(safeGet(prefs, KEY_SCENE_MODE), SceneMode.AUTO),
+                lightIntensity = parseEnum(safeGet(prefs, KEY_LIGHT_INTENSITY), LightIntensity.MEDIUM),
+                lightMotion = parseEnum(safeGet(prefs, KEY_LIGHT_MOTION), LightMotion.DRIFT),
+                lightColorMode = parseEnum(safeGet(prefs, KEY_LIGHT_COLOR_MODE), LightColorMode.TIME_SCENE),
+                ambientClockEmphasis = safeGet(prefs, KEY_AMBIENT_CLOCK_EMPHASIS) ?: true,
+                backgroundStyle = parseEnum(safeGet(prefs, KEY_BACKGROUND_STYLE), BackgroundStyle.BEPPU_BAY),
+                accentPreference = parseEnum(safeGet(prefs, KEY_ACCENT_PREFERENCE), AccentPreference.AUTO_WALLPAPER),
+                monochromeIcons = safeGet(prefs, KEY_MONOCHROME_ICONS) ?: false,
+                drawerViewMode = parseEnum(safeGet(prefs, KEY_DRAWER_VIEW_MODE), DrawerViewMode.LIST),
+                orientationLock = parseEnum(safeGet(prefs, KEY_ORIENTATION_LOCK), OrientationLockMode.AUTO),
+                wallpaperBrightness = brightness,
+                wallpaperOverlayOpacity = overlayOpacity,
             )
-            if (syncMirrorPrefs != null && !syncMirrorPrefs.getBoolean(MIRROR_KEY_SEEDED, false)) {
+            if (syncMirrorPrefs != null &&
+                (hasSyncedAppearanceMirror.compareAndSet(false, true) || !safeMirrorBool(syncMirrorPrefs, MIRROR_KEY_SEEDED, false))
+            ) {
                 writeAppearanceMirror(resolved)
             }
             resolved
@@ -76,47 +91,78 @@ class UserSettingsStore(
     val contextSettings: Flow<ContextSettings> = safePrefsFlow
         .map { prefs ->
             ContextSettings(
-                swipeDownAction = parseEnum(prefs[KEY_SWIPE_DOWN_ACTION], SwipeDownAction.NEXT_STEP_DETAIL),
-                weatherLocationMode = parseEnum(prefs[KEY_WEATHER_LOCATION_MODE], WeatherLocationMode.FIXED_CITY),
-                fixedCityId = prefs[KEY_FIXED_CITY_ID] ?: FixedCityPresets.DEFAULT_ID,
-                customCityName = prefs[KEY_CUSTOM_CITY_NAME],
-                customLatitude = prefs[KEY_CUSTOM_LATITUDE],
-                customLongitude = prefs[KEY_CUSTOM_LONGITUDE],
+                swipeDownAction = parseEnum(safeGet(prefs, KEY_SWIPE_DOWN_ACTION), SwipeDownAction.NEXT_STEP_DETAIL),
+                weatherLocationMode = parseEnum(safeGet(prefs, KEY_WEATHER_LOCATION_MODE), WeatherLocationMode.FIXED_CITY),
+                fixedCityId = safeGet(prefs, KEY_FIXED_CITY_ID) ?: FixedCityPresets.DEFAULT_ID,
+                customCityName = safeGet(prefs, KEY_CUSTOM_CITY_NAME),
+                customLatitude = safeGet(prefs, KEY_CUSTOM_LATITUDE),
+                customLongitude = safeGet(prefs, KEY_CUSTOM_LONGITUDE),
             )
         }
 
     val hasSkippedDefaultHomeGuide: Flow<Boolean> = safePrefsFlow
         .map { prefs ->
-            val resolved = prefs[KEY_SKIPPED_DEFAULT_HOME_GUIDE] ?: false
-            if (syncMirrorPrefs != null && !syncMirrorPrefs.contains(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name)) {
+            val resolved = safeGet(prefs, KEY_SKIPPED_DEFAULT_HOME_GUIDE) ?: false
+            if (syncMirrorPrefs != null &&
+                (hasSyncedGuideMirror.compareAndSet(false, true) || !syncMirrorPrefs.contains(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name))
+            ) {
                 syncMirrorPrefs.edit().putBoolean(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, resolved).apply()
             }
             resolved
         }
 
     val suppressHideAppGuide: Flow<Boolean> = safePrefsFlow
-        .map { prefs -> prefs[KEY_SUPPRESS_HIDE_APP_GUIDE] ?: false }
+        .map { prefs -> safeGet(prefs, KEY_SUPPRESS_HIDE_APP_GUIDE) ?: false }
 
     fun readInitialAppearanceSync(): AppearanceSettings {
         val prefs = syncMirrorPrefs ?: return AppearanceSettings()
+        val brightness = safeMirrorFloat(prefs, KEY_WALLPAPER_BRIGHTNESS.name, 0f)
+            .let { if (it.isFinite()) it.coerceIn(-0.50f, 0.50f) else 0f }
+        val overlayOpacity = safeMirrorFloat(prefs, KEY_WALLPAPER_OVERLAY_OPACITY.name, 0.50f)
+            .let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0.50f }
         return AppearanceSettings(
-            sceneMode = parseEnum(prefs.getString(KEY_SCENE_MODE.name, null), SceneMode.AUTO),
-            lightIntensity = parseEnum(prefs.getString(KEY_LIGHT_INTENSITY.name, null), LightIntensity.MEDIUM),
-            lightMotion = parseEnum(prefs.getString(KEY_LIGHT_MOTION.name, null), LightMotion.DRIFT),
-            lightColorMode = parseEnum(prefs.getString(KEY_LIGHT_COLOR_MODE.name, null), LightColorMode.TIME_SCENE),
-            ambientClockEmphasis = prefs.getBoolean(KEY_AMBIENT_CLOCK_EMPHASIS.name, true),
-            backgroundStyle = parseEnum(prefs.getString(KEY_BACKGROUND_STYLE.name, null), BackgroundStyle.BEPPU_BAY),
-            accentPreference = parseEnum(prefs.getString(KEY_ACCENT_PREFERENCE.name, null), AccentPreference.AUTO_WALLPAPER),
-            monochromeIcons = prefs.getBoolean(KEY_MONOCHROME_ICONS.name, false),
-            drawerViewMode = parseEnum(prefs.getString(KEY_DRAWER_VIEW_MODE.name, null), DrawerViewMode.LIST),
-            orientationLock = parseEnum(prefs.getString(KEY_ORIENTATION_LOCK.name, null), OrientationLockMode.AUTO),
-            wallpaperBrightness = prefs.getFloat(KEY_WALLPAPER_BRIGHTNESS.name, 0f).coerceIn(-0.50f, 0.50f),
-            wallpaperOverlayOpacity = prefs.getFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, 0.50f).coerceIn(0f, 1f),
+            sceneMode = parseEnum(safeMirrorString(prefs, KEY_SCENE_MODE.name), SceneMode.AUTO),
+            lightIntensity = parseEnum(safeMirrorString(prefs, KEY_LIGHT_INTENSITY.name), LightIntensity.MEDIUM),
+            lightMotion = parseEnum(safeMirrorString(prefs, KEY_LIGHT_MOTION.name), LightMotion.DRIFT),
+            lightColorMode = parseEnum(safeMirrorString(prefs, KEY_LIGHT_COLOR_MODE.name), LightColorMode.TIME_SCENE),
+            ambientClockEmphasis = safeMirrorBool(prefs, KEY_AMBIENT_CLOCK_EMPHASIS.name, true),
+            backgroundStyle = parseEnum(safeMirrorString(prefs, KEY_BACKGROUND_STYLE.name), BackgroundStyle.BEPPU_BAY),
+            accentPreference = parseEnum(safeMirrorString(prefs, KEY_ACCENT_PREFERENCE.name), AccentPreference.AUTO_WALLPAPER),
+            monochromeIcons = safeMirrorBool(prefs, KEY_MONOCHROME_ICONS.name, false),
+            drawerViewMode = parseEnum(safeMirrorString(prefs, KEY_DRAWER_VIEW_MODE.name), DrawerViewMode.LIST),
+            orientationLock = parseEnum(safeMirrorString(prefs, KEY_ORIENTATION_LOCK.name), OrientationLockMode.AUTO),
+            wallpaperBrightness = brightness,
+            wallpaperOverlayOpacity = overlayOpacity,
         )
     }
 
     fun readHasSkippedDefaultHomeGuideSync(): Boolean {
-        return syncMirrorPrefs?.getBoolean(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, false) ?: false
+        val prefs = syncMirrorPrefs ?: return false
+        return safeMirrorBool(prefs, KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, false)
+    }
+
+    @SuppressLint("ApplySharedPref")
+    suspend fun clearAll() {
+        syncMirrorPrefs?.edit()?.clear()?.commit()
+        dataStore.edit { prefs -> prefs.clear() }
+        hasSyncedAppearanceMirror.set(false)
+        hasSyncedGuideMirror.set(false)
+    }
+
+    private inline fun <reified T> safeGet(prefs: Preferences, key: Preferences.Key<T>): T? {
+        return runCatching { prefs[key] as? T }.getOrNull()
+    }
+
+    private fun safeMirrorString(prefs: SharedPreferences, key: String): String? {
+        return runCatching { prefs.getString(key, null) }.getOrNull()
+    }
+
+    private fun safeMirrorBool(prefs: SharedPreferences, key: String, default: Boolean): Boolean {
+        return runCatching { prefs.getBoolean(key, default) }.getOrDefault(default)
+    }
+
+    private fun safeMirrorFloat(prefs: SharedPreferences, key: String, default: Float): Float {
+        return runCatching { prefs.getFloat(key, default) }.getOrDefault(default)
     }
 
     suspend fun setHasSkippedDefaultHomeGuide(skipped: Boolean) {
@@ -260,9 +306,20 @@ class UserSettingsStore(
         private val KEY_SKIPPED_DEFAULT_HOME_GUIDE = booleanPreferencesKey("skipped_default_home_guide")
         private val KEY_SUPPRESS_HIDE_APP_GUIDE = booleanPreferencesKey("suppress_hide_app_guide")
 
+        @SuppressLint("ApplySharedPref")
+        fun createCorruptionHandler(
+            mirrorPrefsProvider: () -> SharedPreferences?,
+        ): ReplaceFileCorruptionHandler<Preferences> {
+            return ReplaceFileCorruptionHandler {
+                mirrorPrefsProvider()?.edit()?.clear()?.commit()
+                emptyPreferences()
+            }
+        }
+
         fun create(context: Context): UserSettingsStore {
             val appCtx = context.applicationContext
             val mirrorPrefs = appCtx.getSharedPreferences(SYNC_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
+            registeredMirrorPrefs = mirrorPrefs
             return UserSettingsStore(appCtx.madoiroSettingsDataStore, mirrorPrefs)
         }
     }

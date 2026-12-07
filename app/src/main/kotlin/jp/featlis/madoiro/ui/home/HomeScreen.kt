@@ -1294,14 +1294,16 @@ private fun PortraitHomeLayout(
                     )
                 }
             }
-            val displayedFavorites = remember(favoriteApps, visibleCount) {
+            val displayedFavorites = remember(favoriteApps, visibleCount, isReorderMode) {
                 if (favoriteApps.isEmpty()) {
                     emptyList()
+                } else if (isReorderMode) {
+                    favoriteApps
                 } else {
                     favoriteApps.take(visibleCount)
                 }
             }
-            if (favoriteApps.isEmpty() || visibleCount > 0) {
+            if (favoriteApps.isEmpty() || visibleCount > 0 || isReorderMode) {
                 FavoritesSection(
                     favorites = displayedFavorites,
                     palette = palette,
@@ -1461,14 +1463,16 @@ private fun LandscapeHomeLayout(
                         )
                     }
                 }
-                val displayedFavorites = remember(favoriteApps, visibleCount) {
+                val displayedFavorites = remember(favoriteApps, visibleCount, isReorderMode) {
                     if (favoriteApps.isEmpty()) {
                         emptyList()
+                    } else if (isReorderMode) {
+                        favoriteApps
                     } else {
                         favoriteApps.take(visibleCount)
                     }
                 }
-                if (favoriteApps.isEmpty() || visibleCount > 0) {
+                if (favoriteApps.isEmpty() || visibleCount > 0 || isReorderMode) {
                     FavoritesSection(
                         favorites = displayedFavorites,
                         palette = palette,

@@ -1,5 +1,6 @@
 package jp.featlis.madoiro.recovery
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ClipData
@@ -8,6 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
@@ -16,11 +20,18 @@ import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
 import jp.featlis.madoiro.MainActivity
+import jp.featlis.madoiro.MadoiroApplication
 import jp.featlis.madoiro.R
+import jp.featlis.madoiro.data.db.MadoiroDatabase
 import jp.featlis.madoiro.data.prefs.UserSettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import java.io.File
 
 class SafeModeActivity : Activity() {
+
+    internal var processTerminator: () -> Unit = { Process.killProcess(Process.myPid()) }
+    internal var processTerminationDelayMs: Long = 300L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -121,25 +132,35 @@ class SafeModeActivity : Activity() {
             .show()
     }
 
+    @SuppressLint("ApplySharedPref")
     private fun resetAndRestart() {
-        databaseList().forEach { dbName ->
-            deleteDatabase(dbName)
+        val madoiroApp = application as? MadoiroApplication
+        val settingsStore = madoiroApp?.settingsStore ?: UserSettingsStore.create(this)
+        runBlocking(Dispatchers.IO) {
+            runCatching { settingsStore.clearAll() }
+            MadoiroDatabase.closeAndClearInstance()
+            databaseList().forEach { dbName ->
+                deleteDatabase(dbName)
+            }
+            File(filesDir, "datastore").deleteRecursively()
+            getSharedPreferences(UserSettingsStore.SYNC_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
+            cacheDir.listFiles()?.forEach { entry ->
+                entry.deleteRecursively()
+            }
+            CrashLoopGuard.clearAll(this@SafeModeActivity)
         }
-        File(filesDir, "datastore").deleteRecursively()
-        getSharedPreferences(UserSettingsStore.SYNC_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-        cacheDir.listFiles()?.forEach { entry ->
-            entry.deleteRecursively()
-        }
-        CrashLoopGuard.clearAll(this)
 
         val restartIntent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         }
         startActivity(restartIntent)
-        finish()
+        finishAffinity()
+        Handler(Looper.getMainLooper()).postDelayed({
+            processTerminator()
+        }, processTerminationDelayMs)
     }
 
     private fun copyCrashLog() {

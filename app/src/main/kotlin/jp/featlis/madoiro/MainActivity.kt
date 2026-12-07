@@ -276,6 +276,18 @@ class MainActivity : ComponentActivity() {
             }.collectAsState(initial = null)
 
             val rawApps by launcherAppsRepository.apps.collectAsState()
+            val personalUserSerial = remember {
+                val userManager = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+                userManager?.getSerialNumberForUser(android.os.Process.myUserHandle()) ?: 0L
+            }
+            LaunchedEffect(rawApps) {
+                if (rawApps.isNotEmpty()) {
+                    appStateRepository.pruneUninstalled(
+                        installedKeys = rawApps.map { it.appKey }.toSet(),
+                        targetUserSerial = personalUserSerial,
+                    )
+                }
+            }
             val favoriteEntities by appStateRepository.favorites.collectAsState(initial = emptyList())
             val hiddenEntities by appStateRepository.hiddenApps.collectAsState(initial = emptyList())
             val usageEntities by appStateRepository.usage.collectAsState(initial = emptyList())

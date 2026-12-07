@@ -3,6 +3,8 @@ package jp.featlis.madoiro.ui.home
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -11,6 +13,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
@@ -568,5 +572,92 @@ class HomeScreenTest {
         composeRule.waitForIdle()
         assertEquals(1, skippedCount)
         assertEquals(0, composeRule.onAllNodesWithText("Madoiro を標準ホームに設定する").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h560dp-port")
+    fun `reorder mode displays all favorites including off-screen items and preserves all 9 items after fast drag`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val nineFavorites = (1..9).map { i ->
+            AppEntry(
+                appKey = AppKey("com.example.fav$i", "com.example.fav$i.Main", 0L),
+                label = "FavApp$i",
+                indexBucket = IndexBucketResolver.resolveBucket("FavApp$i"),
+                isFavorite = true,
+                favoriteOrder = i - 1,
+            )
+        }
+        var isReorderMode by mutableStateOf(false)
+        var favorites by mutableStateOf(nineFavorites)
+        var reorderCalls = 0
+        var dragDistancePx = 0f
+
+        composeRule.setContent {
+            dragDistancePx = with(LocalDensity.current) { 200.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = favorites,
+                allApps = favorites,
+                maxFavorites = 12,
+                isReorderMode = isReorderMode,
+                onExitReorderMode = { isReorderMode = false },
+                onReorderFavorites = { keys ->
+                    reorderCalls++
+                    val byKey = nineFavorites.associateBy { it.appKey }
+                    favorites = keys.mapNotNull { byKey[it] }
+                },
+            )
+        }
+
+        // In normal compact portrait mode, FavApp9 is clipped off
+        assertEquals(0, composeRule.onAllNodesWithText("FavApp9").fetchSemanticsNodes().size)
+
+        // Enter reorder mode: all 9 favorites must be present in tree (scrollable) and header visible
+        composeRule.runOnIdle { isReorderMode = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("お気に入りの並び替え").assertIsDisplayed()
+        composeRule.onNodeWithText("完了").assertIsDisplayed()
+        assertEquals(1, composeRule.onAllNodesWithText("FavApp9").fetchSemanticsNodes().size)
+
+        // Drag FavApp1 down multiple steps; callback fires once on drag end with all 9 keys preserved
+        composeRule.onNodeWithContentDescription("FavApp1をドラッグして移動")
+            .performTouchInput {
+                down(center)
+                moveBy(Offset(0f, dragDistancePx))
+                up()
+            }
+        composeRule.waitForIdle()
+
+        assertEquals(1, reorderCalls)
+        assertEquals(9, favorites.size)
+        assertEquals(nineFavorites.map { it.appKey }.toSet(), favorites.map { it.appKey }.toSet())
+        assertTrue(
+            "Expected FavApp1 to move down from index 0, got ${favorites.map { it.label }}",
+            favorites.first().label != "FavApp1",
+        )
     }
 }

@@ -69,22 +69,78 @@ class MadoiroDaoTest {
         assertEquals(12, initial.size)
         assertEquals("com.example.app1", initial.first().packageName)
 
-        // Reorder reverses first two and trims down to 8
+        // Reorder preserves out-of-view favorites instead of truncating to maxFavorites
         val reorderedKeys = listOf(appKey(2), appKey(1)) + (3..8).map { appKey(it) }
         repository.reorderFavorites(reorderedKeys, maxFavorites = 8)
         val afterReorder = repository.favorites.first()
-        assertEquals(8, afterReorder.size)
+        assertEquals(12, afterReorder.size)
         assertEquals("com.example.app2", afterReorder[0].packageName)
         assertEquals(0, afterReorder[0].orderIndex)
         assertEquals("com.example.app1", afterReorder[1].packageName)
         assertEquals(1, afterReorder[1].orderIndex)
+        assertEquals("com.example.app9", afterReorder[8].packageName)
+        assertEquals(8, afterReorder[8].orderIndex)
+        assertEquals("com.example.app12", afterReorder[11].packageName)
+        assertEquals(11, afterReorder[11].orderIndex)
 
-        // Remove 1 item and verify remaining compacted + new add allowed
+        // Remove items down to 7 and verify remaining compacted + new add allowed
+        for (i in 9..12) {
+            repository.removeFavorite(appKey(i))
+        }
         repository.removeFavorite(appKey(2))
         val afterRemove = repository.favorites.first()
         assertEquals(7, afterRemove.size)
         assertEquals(0, afterRemove.first().orderIndex)
         assertEquals(AddFavoriteResult.ADDED, repository.addFavorite(appKey(9), maxFavorites = 8))
+    }
+
+    @Test
+    fun `reorderFavorites preserves omitted keys at tail regardless of maxFavorites`() = runBlocking {
+        for (i in 1..10) {
+            repository.addFavorite(appKey(i), maxFavorites = 12)
+        }
+        repository.reorderFavorites(listOf(appKey(5), appKey(3)), maxFavorites = 4)
+        val result = repository.favorites.first().map { it.packageName }
+        assertEquals(10, result.size)
+        assertEquals("com.example.app5", result[0])
+        assertEquals("com.example.app3", result[1])
+        assertTrue(result.containsAll((1..10).map { "com.example.app$it" }))
+    }
+
+    @Test
+    fun `pruneUninstalled ignores empty keys and scopes deletion to targetUserSerial`() = runBlocking {
+        val p1 = appKey(1, serial = 0L)
+        val p2 = appKey(2, serial = 0L)
+        val w1 = appKey(1, serial = 10L)
+        val w2 = appKey(2, serial = 10L)
+        val pHidden = appKey(3, serial = 0L)
+        val wHidden = appKey(3, serial = 10L)
+
+        repository.addFavorite(p1)
+        repository.addFavorite(p2)
+        repository.addFavorite(w1)
+        repository.addFavorite(w2)
+        repository.hideApp(pHidden, nowMs = 100L)
+        repository.hideApp(wHidden, nowMs = 100L)
+        repository.recordLaunch(p1, nowMs = 200L)
+        repository.recordLaunch(p2, nowMs = 300L)
+        repository.recordLaunch(w2, nowMs = 400L)
+
+        // Empty installed set must be a no-op
+        repository.pruneUninstalled(emptySet(), targetUserSerial = 0L)
+        assertEquals(4, repository.favorites.first().size)
+
+        // Prune with only p1 installed under personal profile (serial 0L)
+        repository.pruneUninstalled(setOf(p1), targetUserSerial = 0L)
+        val remainingFavs = repository.favorites.first().map { it.toAppKey() }
+        assertEquals(listOf(p1, w1, w2), remainingFavs)
+        assertEquals(listOf(0, 1, 2), repository.favorites.first().map { it.orderIndex })
+
+        val remainingHidden = repository.hiddenApps.first().map { it.toAppKey() }
+        assertEquals(listOf(wHidden), remainingHidden)
+
+        val remainingUsage = repository.usage.first().map { it.toAppKey() }.toSet()
+        assertEquals(setOf(p1, w2), remainingUsage)
     }
 
     @Test

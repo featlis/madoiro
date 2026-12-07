@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +23,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -107,104 +110,136 @@ fun FavoritesSection(
     val bodyInk = Color(palette.bodyInkArgb)
     val accent = Color(palette.accentArgb)
 
-    Column(
+    var optimisticFavorites by remember(favorites, isReorderMode) { mutableStateOf(favorites) }
+    val displayList = if (isReorderMode) optimisticFavorites else favorites
+    val latestOnReorderFavorites by rememberUpdatedState(onReorderFavorites)
+    val latestOnReorderDragStateChanged by rememberUpdatedState(onReorderDragStateChanged)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .alpha(nonAmbientUiAlpha),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (isReorderMode) {
-            Surface(
-                shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
-                color = cardColor,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+        val hasBoundedHeight = constraints.hasBoundedHeight
+        val boundedMaxHeight = maxHeight
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isReorderMode) {
+                Surface(
+                    shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                    color = cardColor,
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
-                        text = "お気に入りの並び替え",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = bodyInk,
-                    )
-                    TextButton(
-                        onClick = onExitReorderMode,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "完了",
+                            text = "お気に入りの並び替え",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Medium,
-                            color = accent,
+                            color = bodyInk,
                         )
+                        TextButton(
+                            onClick = onExitReorderMode,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = "完了",
+                                fontWeight = FontWeight.Medium,
+                                color = accent,
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        val currentFavorites by rememberUpdatedState(favorites)
-        val latestOnReorderFavorites by rememberUpdatedState(onReorderFavorites)
-        val latestOnReorderDragStateChanged by rememberUpdatedState(onReorderDragStateChanged)
-        favorites.forEachIndexed { index, app ->
-            key(app.appKey) {
-                FavoriteAppRow(
-                    app = app,
-                    index = index,
-                    totalCount = favorites.size,
-                    palette = palette,
-                    monochromeIcons = monochromeIcons,
-                    iconCache = iconCache,
-                    iconLoader = iconLoader,
-                    haptics = haptics,
-                    isAmbient = isAmbient,
-                    animationsEnabled = animationsEnabled,
-                    isReorderMode = isReorderMode,
-                    cardColor = cardColor,
-                    borderColor = secondaryInk.copy(alpha = 0.22f),
-                    onLaunch = { bounds -> onLaunchApp(app, bounds) },
-                    onLongPress = { onLongPressApp(app) },
-                    onMoveUp = {
-                        val list = currentFavorites
-                        val idx = list.indexOfFirst { it.appKey == app.appKey }
-                        if (idx > 0) {
-                            val keys = list.map { it.appKey }.toMutableList()
-                            val moved = keys.removeAt(idx)
-                            keys.add(idx - 1, moved)
-                            latestOnReorderFavorites(keys)
-                        }
-                    },
-                    onMoveDown = {
-                        val list = currentFavorites
-                        val idx = list.indexOfFirst { it.appKey == app.appKey }
-                        if (idx in 0 until list.lastIndex) {
-                            val keys = list.map { it.appKey }.toMutableList()
-                            val moved = keys.removeAt(idx)
-                            keys.add(idx + 1, moved)
-                            latestOnReorderFavorites(keys)
-                        }
-                    },
-                    onDragStep = { stepDelta ->
-                        val list = currentFavorites
-                        val idx = list.indexOfFirst { it.appKey == app.appKey }
-                        if (idx != -1) {
-                            val target = (idx + stepDelta).coerceIn(0, list.lastIndex)
-                            if (target != idx) {
-                                val keys = list.map { it.appKey }.toMutableList()
-                                val moved = keys.removeAt(idx)
-                                keys.add(target, moved)
-                                latestOnReorderFavorites(keys)
-                            }
-                        }
-                    },
-                    onReorderDragStateChanged = { dragging ->
-                        latestOnReorderDragStateChanged(dragging)
-                    },
-                )
+            val itemsScrollModifier = if (isReorderMode && hasBoundedHeight) {
+                val maxListHeight = (boundedMaxHeight - 62.dp).coerceAtLeast(112.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxListHeight)
+                    .verticalScroll(rememberScrollState())
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            Column(
+                modifier = itemsScrollModifier,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                displayList.forEachIndexed { index, app ->
+                    key(app.appKey) {
+                        FavoriteAppRow(
+                            app = app,
+                            index = index,
+                            totalCount = displayList.size,
+                            palette = palette,
+                            monochromeIcons = monochromeIcons,
+                            iconCache = iconCache,
+                            iconLoader = iconLoader,
+                            haptics = haptics,
+                            isAmbient = isAmbient,
+                            animationsEnabled = animationsEnabled,
+                            isReorderMode = isReorderMode,
+                            cardColor = cardColor,
+                            borderColor = secondaryInk.copy(alpha = 0.22f),
+                            onLaunch = { bounds -> onLaunchApp(app, bounds) },
+                            onLongPress = { onLongPressApp(app) },
+                            onMoveUp = {
+                                val list = optimisticFavorites
+                                val idx = list.indexOfFirst { it.appKey == app.appKey }
+                                if (idx > 0) {
+                                    val mutable = list.toMutableList()
+                                    val moved = mutable.removeAt(idx)
+                                    mutable.add(idx - 1, moved)
+                                    optimisticFavorites = mutable
+                                    latestOnReorderFavorites(mutable.map { it.appKey })
+                                }
+                            },
+                            onMoveDown = {
+                                val list = optimisticFavorites
+                                val idx = list.indexOfFirst { it.appKey == app.appKey }
+                                if (idx in 0 until list.lastIndex) {
+                                    val mutable = list.toMutableList()
+                                    val moved = mutable.removeAt(idx)
+                                    mutable.add(idx + 1, moved)
+                                    optimisticFavorites = mutable
+                                    latestOnReorderFavorites(mutable.map { it.appKey })
+                                }
+                            },
+                            onDragStep = { stepDelta ->
+                                val list = optimisticFavorites
+                                val idx = list.indexOfFirst { it.appKey == app.appKey }
+                                if (idx != -1) {
+                                    val target = (idx + stepDelta).coerceIn(0, list.lastIndex)
+                                    if (target != idx) {
+                                        val mutable = list.toMutableList()
+                                        val moved = mutable.removeAt(idx)
+                                        mutable.add(target, moved)
+                                        optimisticFavorites = mutable
+                                    }
+                                }
+                            },
+                            onDragCommit = {
+                                latestOnReorderFavorites(optimisticFavorites.map { it.appKey })
+                            },
+                            onDragCancelReset = {
+                                optimisticFavorites = favorites
+                            },
+                            onReorderDragStateChanged = { dragging ->
+                                latestOnReorderDragStateChanged(dragging)
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -231,6 +266,8 @@ private fun FavoriteAppRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDragStep: (Int) -> Unit,
+    onDragCommit: () -> Unit,
+    onDragCancelReset: () -> Unit,
     onReorderDragStateChanged: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner)
@@ -265,9 +302,11 @@ private fun FavoriteAppRow(
     }
 
     val density = LocalDensity.current
-    val rowHeightPx = with(density) { 58.dp.toPx() }
+    val rowPitchPx = with(density) { 62.dp.toPx() }
     var dragAccumulatedPx by remember { mutableFloatStateOf(0f) }
     val latestOnDragStep by rememberUpdatedState(onDragStep)
+    val latestOnDragCommit by rememberUpdatedState(onDragCommit)
+    val latestOnDragCancelReset by rememberUpdatedState(onDragCancelReset)
     val latestOnReorderDragStateChanged by rememberUpdatedState(onReorderDragStateChanged)
 
     DisposableEffect(app.appKey, isReorderMode) {
@@ -379,21 +418,28 @@ private fun FavoriteAppRow(
                                 },
                                 onDragEnd = {
                                     dragAccumulatedPx = 0f
+                                    latestOnDragCommit()
                                     latestOnReorderDragStateChanged(false)
                                 },
                                 onDragCancel = {
                                     dragAccumulatedPx = 0f
+                                    latestOnDragCancelReset()
                                     latestOnReorderDragStateChanged(false)
                                 },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
                                     dragAccumulatedPx += dragAmount
-                                    if (dragAccumulatedPx >= rowHeightPx) {
-                                        dragAccumulatedPx -= rowHeightPx
-                                        latestOnDragStep(1)
-                                    } else if (dragAccumulatedPx <= -rowHeightPx) {
-                                        dragAccumulatedPx += rowHeightPx
-                                        latestOnDragStep(-1)
+                                    var steps = 0
+                                    while (dragAccumulatedPx >= rowPitchPx) {
+                                        dragAccumulatedPx -= rowPitchPx
+                                        steps++
+                                    }
+                                    while (dragAccumulatedPx <= -rowPitchPx) {
+                                        dragAccumulatedPx += rowPitchPx
+                                        steps--
+                                    }
+                                    if (steps != 0) {
+                                        latestOnDragStep(steps)
                                     }
                                 },
                             )

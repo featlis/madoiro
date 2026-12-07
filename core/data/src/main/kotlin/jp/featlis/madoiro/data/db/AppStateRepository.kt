@@ -52,11 +52,48 @@ class AppStateRepository(
 
     suspend fun reorderFavorites(
         orderedKeys: List<AppKey>,
-        maxFavorites: Int = HARD_MAX_FAVORITES,
+        @Suppress("UNUSED_PARAMETER") maxFavorites: Int = HARD_MAX_FAVORITES,
     ) {
-        val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
-        val normalized = orderedKeys.distinct().take(effectiveLimit)
-        dao.replaceFavoritesOrder(normalized)
+        database.withTransaction {
+            val existing = dao.getFavoritesSnapshot().map { it.toAppKey() }
+            val distinctOrdered = orderedKeys.distinct()
+            val orderedSet = distinctOrdered.toSet()
+            // Keep any existing favorites not in orderedKeys at the tail; never truncate by maxFavorites here.
+            val merged = distinctOrdered + existing.filterNot { it in orderedSet }
+            dao.replaceFavoritesOrder(merged)
+        }
+    }
+
+    suspend fun pruneUninstalled(
+        installedKeys: Set<AppKey>,
+        targetUserSerial: Long? = null,
+    ) {
+        if (installedKeys.isEmpty()) return
+        database.withTransaction {
+            val existingFavs = dao.getFavoritesSnapshot().map { it.toAppKey() }
+            val filteredFavs = existingFavs.filter { key ->
+                (targetUserSerial != null && key.userSerialNumber != targetUserSerial) || key in installedKeys
+            }
+            if (filteredFavs.size != existingFavs.size) {
+                dao.replaceFavoritesOrder(filteredFavs)
+            }
+
+            dao.getHiddenAppsSnapshot().forEach { entity ->
+                val key = entity.toAppKey()
+                val isTargetProfile = targetUserSerial == null || key.userSerialNumber == targetUserSerial
+                if (isTargetProfile && key !in installedKeys) {
+                    dao.deleteHidden(key.packageName, key.className, key.userSerialNumber)
+                }
+            }
+
+            dao.getUsageSnapshot().forEach { entity ->
+                val key = entity.toAppKey()
+                val isTargetProfile = targetUserSerial == null || key.userSerialNumber == targetUserSerial
+                if (isTargetProfile && key !in installedKeys) {
+                    dao.deleteUsage(key.packageName, key.className, key.userSerialNumber)
+                }
+            }
+        }
     }
 
     suspend fun setFavorites(

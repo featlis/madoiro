@@ -3,7 +3,10 @@ package jp.featlis.madoiro.data.prefs
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
@@ -145,5 +148,62 @@ class UserSettingsStoreTest {
         assertEquals(true, reader.readHasSkippedDefaultHomeGuideSync())
         assertEquals(true, reader.hasSkippedDefaultHomeGuide.first())
         assertEquals(true, reader.suppressHideAppGuide.first())
+    }
+
+    @Test
+    fun `corruption clears mirror prefs and resets settings on reload`() = runTest {
+        val file = tempFolder.newFile("corrupt_madoiro_settings.preferences_pb")
+        file.writeBytes(byteArrayOf(0x01, 0x7f, -1, 0x10, 0x2a))
+        val mirrorPrefs = RuntimeEnvironment.getApplication()
+            .getSharedPreferences("test_corrupt_mirror", Context.MODE_PRIVATE)
+        mirrorPrefs.edit()
+            .putString("scene_mode", SceneMode.NIGHT.name)
+            .putBoolean("mirror_seeded", true)
+            .commit()
+
+        val dataStore = PreferenceDataStoreFactory.create(
+            corruptionHandler = UserSettingsStore.createCorruptionHandler { mirrorPrefs },
+            scope = backgroundScope,
+            produceFile = { file },
+        )
+        val store = UserSettingsStore(dataStore, mirrorPrefs)
+        val loaded = store.appearanceSettings.first()
+        assertEquals(AppearanceSettings(), loaded)
+        assertEquals(SceneMode.AUTO, store.readInitialAppearanceSync().sceneMode)
+    }
+
+    @Test
+    fun `type mismatch in preferences does not crash and clearAll wipes both stores`() = runTest {
+        val file = tempFolder.newFile("mismatch_madoiro_settings.preferences_pb")
+        file.delete()
+        val dataStore = PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = backgroundScope,
+            produceFile = { file },
+        )
+        // Write a String under keys expecting Float / Boolean
+        dataStore.edit { prefs ->
+            prefs[stringPreferencesKey("wallpaper_brightness")] = "not_a_float"
+            prefs[stringPreferencesKey("monochrome_icons")] = "not_a_bool"
+            prefs[stringPreferencesKey("scene_mode")] = SceneMode.EVENING.name
+        }
+        val mirrorPrefs = RuntimeEnvironment.getApplication()
+            .getSharedPreferences("test_mismatch_mirror", Context.MODE_PRIVATE)
+        mirrorPrefs.edit()
+            .putString("background_style", BackgroundStyle.WALLPAPER_PHOTO.name)
+            .putBoolean("mirror_seeded", true)
+            .commit()
+
+        val store = UserSettingsStore(dataStore, mirrorPrefs)
+        val settings = store.appearanceSettings.first()
+        assertEquals(SceneMode.EVENING, settings.sceneMode)
+        assertEquals(0f, settings.wallpaperBrightness, 0.001f)
+        assertEquals(false, settings.monochromeIcons)
+        // First collect must have overwritten stale mirror with DataStore truth
+        assertEquals(BackgroundStyle.BEPPU_BAY, store.readInitialAppearanceSync().backgroundStyle)
+
+        store.clearAll()
+        assertEquals(0, mirrorPrefs.all.size)
+        assertEquals(AppearanceSettings(), store.appearanceSettings.first())
     }
 }
