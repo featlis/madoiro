@@ -10,12 +10,14 @@ import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 fun Modifier.clockBacklightGlow(
     palette: ResolvedScenePalette,
     nonAmbientLightAlpha: Float,
+    breathProvider: () -> Float = { 0.5f },
 ): Modifier = drawBehind {
-    val effectiveAlpha = palette.clockGlowAlpha * nonAmbientLightAlpha
+    val breath = breathProvider().coerceIn(0f, 1f)
+    val effectiveAlpha = palette.clockGlowAlpha * nonAmbientLightAlpha * (0.84f + 0.16f * breath)
     if (effectiveAlpha <= 0.001f || size.width <= 0f || size.height <= 0f) return@drawBehind
 
     val glowColor = Color(palette.clockGlowArgb)
-    val radius = maxOf(size.width, size.height) * 0.78f
+    val radius = maxOf(size.width, size.height) * 0.78f * (0.94f + 0.12f * breath)
     val center = Offset(size.width * 0.46f, size.height * 0.50f)
 
     drawCircle(

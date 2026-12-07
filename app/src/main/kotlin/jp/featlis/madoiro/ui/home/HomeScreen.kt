@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -60,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -98,6 +96,7 @@ import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.NextStepInfo
@@ -116,11 +115,15 @@ import jp.featlis.madoiro.ui.drawer.DrawerOverlay
 import jp.featlis.madoiro.ui.drawer.FavoritesPickerSheet
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.DriftingLightOrbs
+import jp.featlis.madoiro.ui.light.HomeLightPhases
 import jp.featlis.madoiro.ui.light.HorizonLightRibbon
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.light.clockBacklightGlow
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
+import jp.featlis.madoiro.ui.light.flowingLightBorder
+import jp.featlis.madoiro.ui.light.rememberHomeLightPhases
+import jp.featlis.madoiro.ui.light.shouldRunHomeLightAnimation
 import jp.featlis.madoiro.ui.search.SearchOverlay
 import jp.featlis.madoiro.ui.settings.SettingsScreen
 import jp.featlis.madoiro.ui.settings.SettingsSubScreen
@@ -202,6 +205,10 @@ fun HomeScreen(
     onSelectDrawerFilter: (AppFilter) -> Unit = {},
     onSelectMonochromeIcons: (Boolean) -> Unit = {},
     onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
+    onSelectLightColorMode: (LightColorMode) -> Unit = {},
+    onSelectAmbientClockEmphasis: (Boolean) -> Unit = {},
+    onSelectWallpaperBrightness: (Float) -> Unit = {},
+    onSelectWallpaperOverlayOpacity: (Float) -> Unit = {},
     contextSettings: ContextSettings = ContextSettings(),
     weatherSnapshot: WeatherSnapshot? = null,
     nextStepInfo: NextStepInfo? = null,
@@ -276,6 +283,13 @@ fun HomeScreen(
         isFavoritesPickerOpen ||
         isNextStepDetailOpen ||
         actionSheetApp != null
+    val shouldAnimateHomeLight = shouldRunHomeLightAnimation(
+        allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
+        isAmbient = ambientController.isAmbient,
+        hasActiveOverlay = hasActiveOverlay,
+        lightMotion = palette.lightMotion,
+    )
+    val lightPhases = rememberHomeLightPhases(isActive = shouldAnimateHomeLight)
 
     var isReorderDragging by remember { mutableStateOf(false) }
     var isIndexScrubbing by remember { mutableStateOf(false) }
@@ -543,6 +557,7 @@ fun HomeScreen(
                 BeppuBayBackdrop(
                     palette = palette,
                     horizonYRatio = horizonYRatio,
+                    seaPathPhaseProvider = lightPhases.seaPathPhase,
                 )
 
                 // Layer 2: Drifting light orbs (vanish in ambient)
@@ -550,6 +565,7 @@ fun HomeScreen(
                     palette = palette,
                     allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
                     nonAmbientLightAlpha = nonAmbientLightAlpha,
+                    phaseProvider = lightPhases.orbPhase,
                 )
             }
 
@@ -597,10 +613,12 @@ fun HomeScreen(
                         iconLoader = iconLoader,
                         haptics = haptics,
                         isAmbient = ambientController.isAmbient,
+                        ambientClockEmphasis = appearanceSettings.ambientClockEmphasis,
                         allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
                         animationsEnabled = animationsEnabled,
                         nonAmbientLightAlpha = nonAmbientLightAlpha,
                         nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        lightPhases = lightPhases,
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
                         onOpenControlSheet = {
@@ -651,10 +669,12 @@ fun HomeScreen(
                         iconLoader = iconLoader,
                         haptics = haptics,
                         isAmbient = ambientController.isAmbient,
+                        ambientClockEmphasis = appearanceSettings.ambientClockEmphasis,
                         allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
                         animationsEnabled = animationsEnabled,
                         nonAmbientLightAlpha = nonAmbientLightAlpha,
                         nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        lightPhases = lightPhases,
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
                         onOpenControlSheet = {
@@ -834,6 +854,10 @@ fun HomeScreen(
                     onSelectBackgroundStyle = onSelectBackgroundStyle,
                     onSelectAccentPreference = onSelectAccentPreference,
                     onSelectMonochromeIcons = onSelectMonochromeIcons,
+                    onSelectLightColorMode = onSelectLightColorMode,
+                    onSelectAmbientClockEmphasis = onSelectAmbientClockEmphasis,
+                    onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+                    onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
                     onEnterAmbientPreview = {
                         onCloseSettings()
                         ambientController.enterAmbientNow()
@@ -889,6 +913,10 @@ fun HomeScreen(
                     onSelectBackgroundStyle = onSelectBackgroundStyle,
                     onSelectAccentPreference = onSelectAccentPreference,
                     onSelectMonochromeIcons = onSelectMonochromeIcons,
+                    onSelectLightColorMode = onSelectLightColorMode,
+                    onSelectAmbientClockEmphasis = onSelectAmbientClockEmphasis,
+                    onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+                    onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
                     onEnterAmbientPreview = {
                         onCloseControlSheet()
                         ambientController.enterAmbientNow()
@@ -1065,10 +1093,12 @@ private fun PortraitHomeLayout(
     iconLoader: AppIconLoader?,
     haptics: MadoiroHaptics?,
     isAmbient: Boolean,
+    ambientClockEmphasis: Boolean,
     allowInfiniteAnimations: Boolean,
     animationsEnabled: Boolean,
     nonAmbientLightAlpha: Float,
     nonAmbientUiAlpha: Float,
+    lightPhases: HomeLightPhases,
     rightRailWidth: Dp,
     isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
@@ -1102,6 +1132,8 @@ private fun PortraitHomeLayout(
                 weatherSnapshot = weatherSnapshot,
                 zoneId = zoneId,
                 isAmbient = isAmbient,
+                ambientClockEmphasis = ambientClockEmphasis,
+                clockGlowBreathProvider = lightPhases.clockGlowBreath,
                 onWeatherClick = onOpenNextStepDetail,
                 modifier = Modifier.weight(1f),
             )
@@ -1121,6 +1153,7 @@ private fun PortraitHomeLayout(
             isAmbient = isAmbient,
             allowInfiniteAnimations = allowInfiniteAnimations,
             sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
+            shimmerPhaseProvider = lightPhases.horizonShimmerPhase,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("horizon_light_ribbon"),
@@ -1191,6 +1224,8 @@ private fun PortraitHomeLayout(
             isAmbient = isAmbient,
             animationsEnabled = animationsEnabled,
             nonAmbientUiAlpha = nonAmbientUiAlpha,
+            isBorderAnimated = lightPhases.isAnimated,
+            borderPhaseProvider = lightPhases.searchBorderPhase,
             onClick = onSearchBarClick,
         )
     }
@@ -1211,10 +1246,12 @@ private fun LandscapeHomeLayout(
     iconLoader: AppIconLoader?,
     haptics: MadoiroHaptics?,
     isAmbient: Boolean,
+    ambientClockEmphasis: Boolean,
     allowInfiniteAnimations: Boolean,
     animationsEnabled: Boolean,
     nonAmbientLightAlpha: Float,
     nonAmbientUiAlpha: Float,
+    lightPhases: HomeLightPhases,
     rightRailWidth: Dp,
     isReorderMode: Boolean,
     onOpenControlSheet: () -> Unit,
@@ -1251,6 +1288,8 @@ private fun LandscapeHomeLayout(
                 weatherSnapshot = weatherSnapshot,
                 zoneId = zoneId,
                 isAmbient = isAmbient,
+                ambientClockEmphasis = ambientClockEmphasis,
+                clockGlowBreathProvider = lightPhases.clockGlowBreath,
                 onWeatherClick = onOpenNextStepDetail,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -1262,6 +1301,7 @@ private fun LandscapeHomeLayout(
                 isAmbient = isAmbient,
                 allowInfiniteAnimations = allowInfiniteAnimations,
                 sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
+                shimmerPhaseProvider = lightPhases.horizonShimmerPhase,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("horizon_light_ribbon"),
@@ -1349,6 +1389,8 @@ private fun LandscapeHomeLayout(
                 isAmbient = isAmbient,
                 animationsEnabled = animationsEnabled,
                 nonAmbientUiAlpha = nonAmbientUiAlpha,
+                isBorderAnimated = lightPhases.isAnimated,
+                borderPhaseProvider = lightPhases.searchBorderPhase,
                 onClick = onSearchBarClick,
             )
         }
@@ -1366,26 +1408,31 @@ private fun ClockAndDateBlock(
     weatherSnapshot: WeatherSnapshot?,
     zoneId: ZoneId,
     isAmbient: Boolean,
+    ambientClockEmphasis: Boolean,
+    clockGlowBreathProvider: () -> Float,
     onWeatherClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val clockAlpha = if (isAmbient && !ambientClockEmphasis) 0.42f else 1f
+    val dateAlpha = if (isAmbient && !ambientClockEmphasis) 0.28f else 1f
     Column(
         modifier = modifier.clockBacklightGlow(
             palette = palette,
             nonAmbientLightAlpha = nonAmbientLightAlpha,
+            breathProvider = clockGlowBreathProvider,
         ),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
             text = formattedTime,
             style = clockStyle,
-            color = Color(palette.clockInkArgb),
+            color = Color(palette.clockInkArgb).copy(alpha = clockAlpha),
             maxLines = 1,
         )
         Text(
             text = formattedDate,
             style = MadoiroTypographyTokens.DateHeader,
-            color = Color(palette.secondaryInkArgb),
+            color = Color(palette.secondaryInkArgb).copy(alpha = dateAlpha),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1518,14 +1565,16 @@ private fun SearchEntryBar(
     isAmbient: Boolean,
     animationsEnabled: Boolean,
     nonAmbientUiAlpha: Float,
+    isBorderAnimated: Boolean,
+    borderPhaseProvider: () -> Float,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(MadoiroShapeTokens.OuterCorner)
     val cardColor = Color(palette.cardSurfaceArgb).copy(alpha = palette.cardAlpha)
     val hintInk = Color(palette.hintInkArgb)
-    val ribbonBrush = Brush.horizontalGradient(
-        palette.horizonRibbonColorsArgb.map { Color(it).copy(alpha = 0.80f) },
-    )
+    val spectrumColors = remember(palette.lightSpectrumArgb) {
+        palette.lightSpectrumArgb.map { Color(it) }
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val ripple = remember(palette.orbPrimaryArgb, animationsEnabled) {
         LightRippleIndication(
@@ -1547,7 +1596,14 @@ private fun SearchEntryBar(
             )
             .clip(shape)
             .background(cardColor, shape)
-            .border(width = 1.5.dp, brush = ribbonBrush, shape = shape)
+            .flowingLightBorder(
+                colors = spectrumColors,
+                phaseProvider = borderPhaseProvider,
+                cornerRadius = MadoiroShapeTokens.OuterCorner,
+                strokeWidth = 1.5.dp,
+                alpha = if (palette.lightMotion == LightMotion.OFF) 0.50f else 0.85f,
+                isAnimated = isBorderAnimated,
+            )
             .clickable(
                 enabled = !isAmbient,
                 interactionSource = interactionSource,

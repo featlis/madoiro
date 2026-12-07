@@ -1,9 +1,18 @@
 package jp.featlis.madoiro.domain.model
 
 enum class LightIntensity(val scale: Float) {
-    WEAK(0.65f),
+    WEAK(0.45f),
     MEDIUM(1.0f),
-    STRONG(1.35f),
+    STRONG(1.85f),
+}
+
+enum class LightColorMode {
+    TIME_SCENE,
+    FIXED_PRISM,
+    FIXED_MORNING,
+    FIXED_SEA,
+    FIXED_EVENING,
+    FIXED_NIGHT,
 }
 
 enum class LightMotion {

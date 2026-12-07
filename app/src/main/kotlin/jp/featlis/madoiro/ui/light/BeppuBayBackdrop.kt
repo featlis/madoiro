@@ -1,9 +1,11 @@
 package jp.featlis.madoiro.ui.light
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -15,7 +17,10 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.LightIntensity
+import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.TimeScene
+import kotlin.math.sin
 
 private data class StarPoint(
     val xFrac: Float,
@@ -60,99 +65,180 @@ fun BeppuBayBackdrop(
     palette: ResolvedScenePalette,
     modifier: Modifier = Modifier,
     horizonYRatio: Float = 0.44f,
+    seaPathPhaseProvider: () -> Float = { 0f },
 ) {
-    Canvas(modifier = modifier.fillMaxSize()) {
-        val width = size.width
-        val height = size.height
-        if (width <= 0f || height <= 0f) return@Canvas
+    Box(modifier = modifier.fillMaxSize()) {
+        // Static cached background layer: paths and brushes rebuild only on size/palette/horizon changes.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val width = size.width
+                    val height = size.height
+                    val horizonY = height * horizonYRatio.coerceIn(0.25f, 0.65f)
+                    val isBeppuBay = palette.backgroundStyle == BackgroundStyle.BEPPU_BAY
 
-        val horizonY = height * horizonYRatio.coerceIn(0.25f, 0.65f)
+                    val skyBrush = if (isBeppuBay && width > 0f && height > 0f) {
+                        Brush.verticalGradient(
+                            0.0f to Color(palette.skyTopArgb),
+                            0.62f to Color(palette.skyMidArgb),
+                            1.0f to Color(palette.skyHorizonArgb),
+                            startY = 0f,
+                            endY = horizonY,
+                        )
+                    } else {
+                        null
+                    }
+                    val seaBrush = if (isBeppuBay && width > 0f && height > 0f) {
+                        Brush.verticalGradient(
+                            0.0f to Color(palette.seaTopArgb),
+                            1.0f to Color(palette.seaBottomArgb),
+                            startY = horizonY,
+                            endY = height,
+                        )
+                    } else {
+                        null
+                    }
+                    val washBrush = if (!isBeppuBay && width > 0f && height > 0f && palette.wallpaperWashAlpha > 0f) {
+                        Brush.verticalGradient(
+                            0.0f to Color(palette.skyTopArgb).copy(alpha = palette.wallpaperWashAlpha),
+                            0.48f to Color(palette.wallpaperWashArgb).copy(alpha = palette.wallpaperWashAlpha),
+                            1.0f to Color(palette.seaBottomArgb).copy(alpha = palette.wallpaperWashAlpha),
+                        )
+                    } else {
+                        null
+                    }
+                    val mountainPaths = if (isBeppuBay && width > 0f && height > 0f) {
+                        buildMountainPaths(width = width, height = height, horizonY = horizonY)
+                    } else {
+                        null
+                    }
+                    val nightMoonPath = if (
+                        isBeppuBay &&
+                        width > 0f &&
+                        height > 0f &&
+                        (palette.blendFromScene == TimeScene.NIGHT || palette.blendToScene == TimeScene.NIGHT)
+                    ) {
+                        val baseRadius = minOf(width, height) * 0.065f
+                        buildCrescentMoonPath(
+                            center = Offset(width * 0.77f, horizonY * 0.34f),
+                            radius = baseRadius * 0.72f,
+                        )
+                    } else {
+                        null
+                    }
+                    val brightnessVeilColor = when {
+                        isBeppuBay -> Color.Transparent
+                        palette.wallpaperBrightness < -0.001f ->
+                            Color.Black.copy(alpha = (-palette.wallpaperBrightness).coerceIn(0f, 0.50f))
+                        palette.wallpaperBrightness > 0.001f ->
+                            Color.White.copy(alpha = palette.wallpaperBrightness.coerceIn(0f, 0.50f))
+                        else -> Color.Transparent
+                    }
 
-        if (palette.backgroundStyle == BackgroundStyle.BEPPU_BAY) {
-            // 1. Sky gradient
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(palette.skyTopArgb),
-                    0.62f to Color(palette.skyMidArgb),
-                    1.0f to Color(palette.skyHorizonArgb),
-                ),
-                topLeft = Offset.Zero,
-                size = Size(width, horizonY),
-            )
+                    onDrawBehind {
+                        if (width <= 0f || height <= 0f) return@onDrawBehind
 
-            // 2. Scene-specific celestial & atmospheric elements (cross-faded on boundaries)
-            val fromWeight = (1f - palette.blendFraction).coerceIn(0f, 1f)
-            val toWeight = palette.blendFraction.coerceIn(0f, 1f)
-            if (palette.blendFromScene == palette.blendToScene || toWeight <= 0.001f) {
-                drawSceneAtmosphere(
-                    scene = palette.blendFromScene,
-                    alphaWeight = 1f,
+                        if (isBeppuBay) {
+                            skyBrush?.let {
+                                drawRect(
+                                    brush = it,
+                                    topLeft = Offset.Zero,
+                                    size = Size(width, horizonY),
+                                )
+                            }
+
+                            val fromWeight = (1f - palette.blendFraction).coerceIn(0f, 1f)
+                            val toWeight = palette.blendFraction.coerceIn(0f, 1f)
+                            if (palette.blendFromScene == palette.blendToScene || toWeight <= 0.001f) {
+                                drawSceneAtmosphere(
+                                    scene = palette.blendFromScene,
+                                    alphaWeight = 1f,
+                                    horizonY = horizonY,
+                                    celestialColor = Color(palette.celestialArgb),
+                                    horizonGlowColor = Color(palette.skyHorizonArgb),
+                                    cachedMoonPath = nightMoonPath,
+                                )
+                            } else {
+                                if (fromWeight > 0.01f) {
+                                    drawSceneAtmosphere(
+                                        scene = palette.blendFromScene,
+                                        alphaWeight = fromWeight,
+                                        horizonY = horizonY,
+                                        celestialColor = Color(palette.celestialArgb),
+                                        horizonGlowColor = Color(palette.skyHorizonArgb),
+                                        cachedMoonPath = nightMoonPath,
+                                    )
+                                }
+                                if (toWeight > 0.01f) {
+                                    drawSceneAtmosphere(
+                                        scene = palette.blendToScene,
+                                        alphaWeight = toWeight,
+                                        horizonY = horizonY,
+                                        celestialColor = Color(palette.celestialArgb),
+                                        horizonGlowColor = Color(palette.skyHorizonArgb),
+                                        cachedMoonPath = nightMoonPath,
+                                    )
+                                }
+                            }
+
+                            mountainPaths?.let { (farPath, nearPath) ->
+                                drawPath(path = farPath, color = Color(palette.mountainFarArgb))
+                                drawPath(path = nearPath, color = Color(palette.mountainNearArgb))
+                            }
+
+                            seaBrush?.let {
+                                drawRect(
+                                    brush = it,
+                                    topLeft = Offset(0f, horizonY),
+                                    size = Size(width, height - horizonY),
+                                )
+                            }
+                        } else {
+                            if (brightnessVeilColor.alpha > 0.001f) {
+                                drawRect(
+                                    color = brightnessVeilColor,
+                                    topLeft = Offset.Zero,
+                                    size = size,
+                                )
+                            }
+                            washBrush?.let {
+                                drawRect(
+                                    brush = it,
+                                    topLeft = Offset.Zero,
+                                    size = size,
+                                )
+                            }
+                        }
+                    }
+                },
+        )
+
+        // Dynamic reflected light path on Beppu Bay (isolated draw layer; static sky/mountains stay cached).
+        if (palette.backgroundStyle == BackgroundStyle.BEPPU_BAY && palette.lightMotion != LightMotion.OFF) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val width = size.width
+                val height = size.height
+                if (width <= 0f || height <= 0f) return@Canvas
+                val horizonY = height * horizonYRatio.coerceIn(0.25f, 0.65f)
+                drawLightPath(
+                    palette = palette,
                     horizonY = horizonY,
-                    celestialColor = Color(palette.celestialArgb),
-                    horizonGlowColor = Color(palette.skyHorizonArgb),
+                    phaseRadians = seaPathPhaseProvider(),
                 )
-            } else {
-                if (fromWeight > 0.01f) {
-                    drawSceneAtmosphere(
-                        scene = palette.blendFromScene,
-                        alphaWeight = fromWeight,
-                        horizonY = horizonY,
-                        celestialColor = Color(palette.celestialArgb),
-                        horizonGlowColor = Color(palette.skyHorizonArgb),
-                    )
-                }
-                if (toWeight > 0.01f) {
-                    drawSceneAtmosphere(
-                        scene = palette.blendToScene,
-                        alphaWeight = toWeight,
-                        horizonY = horizonY,
-                        celestialColor = Color(palette.celestialArgb),
-                        horizonGlowColor = Color(palette.skyHorizonArgb),
-                    )
-                }
             }
-
-            // 3. Beppu Bay layered mountain silhouette along horizon
-            drawMountainRange(
-                horizonY = horizonY,
-                farColor = Color(palette.mountainFarArgb),
-                nearColor = Color(palette.mountainNearArgb),
-            )
-
-            // 4. Sea gradient below horizon
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(palette.seaTopArgb),
-                    1.0f to Color(palette.seaBottomArgb),
-                ),
-                topLeft = Offset(0f, horizonY),
-                size = Size(width, height - horizonY),
-            )
-
-            // 5. Reflected light path on the sea
-            drawLightPath(
-                palette = palette,
-                horizonY = horizonY,
-            )
-        } else {
-            // WALLPAPER_PHOTO: transparent base (system wallpaper behind) + time-of-day wash
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0.0f to Color(palette.skyTopArgb).copy(alpha = palette.wallpaperWashAlpha),
-                    0.48f to Color(palette.wallpaperWashArgb).copy(alpha = palette.wallpaperWashAlpha),
-                    1.0f to Color(palette.seaBottomArgb).copy(alpha = palette.wallpaperWashAlpha),
-                ),
-                topLeft = Offset.Zero,
-                size = size,
-            )
         }
 
-        // 6. Protective scrim layer (always applied on top of sky/wash)
-        drawRect(
-            color = Color(palette.scrimArgb).copy(alpha = palette.scrimAlpha),
-            topLeft = Offset.Zero,
-            size = size,
-        )
+        // Protective scrim layer sits atop both static backdrop and dynamic sea path.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (palette.scrimAlpha > 0.001f) {
+                drawRect(
+                    color = Color(palette.scrimArgb).copy(alpha = palette.scrimAlpha),
+                    topLeft = Offset.Zero,
+                    size = size,
+                )
+            }
+        }
     }
 }
 
@@ -162,6 +248,7 @@ private fun DrawScope.drawSceneAtmosphere(
     horizonY: Float,
     celestialColor: Color,
     horizonGlowColor: Color,
+    cachedMoonPath: Path?,
 ) {
     val width = size.width
     val baseRadius = minOf(width, size.height) * 0.065f
@@ -208,11 +295,15 @@ private fun DrawScope.drawSceneAtmosphere(
                     center = starCenter,
                 )
             }
-            drawCrescentMoon(
-                center = Offset(width * 0.77f, horizonY * 0.34f),
-                radius = baseRadius * 0.72f,
-                color = celestialColor.copy(alpha = 0.92f * alphaWeight),
-            )
+            if (cachedMoonPath != null) {
+                drawPath(path = cachedMoonPath, color = celestialColor.copy(alpha = 0.92f * alphaWeight))
+            } else {
+                val moonPath = buildCrescentMoonPath(
+                    center = Offset(width * 0.77f, horizonY * 0.34f),
+                    radius = baseRadius * 0.72f,
+                )
+                drawPath(path = moonPath, color = celestialColor.copy(alpha = 0.92f * alphaWeight))
+            }
         }
     }
 }
@@ -274,11 +365,10 @@ private fun DrawScope.drawDayClouds(
     }
 }
 
-private fun DrawScope.drawCrescentMoon(
+private fun buildCrescentMoonPath(
     center: Offset,
     radius: Float,
-    color: Color,
-) {
+): Path {
     val outer = Path().apply {
         addOval(
             androidx.compose.ui.geometry.Rect(
@@ -301,17 +391,16 @@ private fun DrawScope.drawCrescentMoon(
             ),
         )
     }
-    val crescent = Path.combine(PathOperation.Difference, outer, cutout)
-    drawPath(path = crescent, color = color)
+    return Path.combine(PathOperation.Difference, outer, cutout)
 }
 
-private fun DrawScope.drawMountainRange(
+private fun buildMountainPaths(
+    width: Float,
+    height: Float,
     horizonY: Float,
-    farColor: Color,
-    nearColor: Color,
-) {
-    val w = size.width
-    val ridgeHeight = minOf(size.height * 0.095f, horizonY * 0.30f)
+): Pair<Path, Path> {
+    val w = width
+    val ridgeHeight = minOf(height * 0.095f, horizonY * 0.30f)
 
     val farPath = Path().apply {
         moveTo(0f, horizonY + 1f)
@@ -334,7 +423,6 @@ private fun DrawScope.drawMountainRange(
         lineTo(w, horizonY + 1f)
         close()
     }
-    drawPath(path = farPath, color = farColor)
 
     val nearPath = Path().apply {
         moveTo(0f, horizonY + 1f)
@@ -357,12 +445,13 @@ private fun DrawScope.drawMountainRange(
         lineTo(w, horizonY + 1f)
         close()
     }
-    drawPath(path = nearPath, color = nearColor)
+    return farPath to nearPath
 }
 
 private fun DrawScope.drawLightPath(
     palette: ResolvedScenePalette,
     horizonY: Float,
+    phaseRadians: Float,
 ) {
     val width = size.width
     val seaHeight = size.height - horizonY
@@ -375,18 +464,28 @@ private fun DrawScope.drawLightPath(
     val isNightWeight = (if (palette.blendFromScene == TimeScene.NIGHT) fromWeight else 0f) +
         (if (palette.blendToScene == TimeScene.NIGHT) toWeight else 0f)
 
+    val intensityFactor = when (palette.lightIntensity) {
+        LightIntensity.WEAK -> 0.55f
+        LightIntensity.MEDIUM -> 1.0f
+        LightIntensity.STRONG -> 1.65f
+    }
+
     val pathDepthFraction = 0.42f + isEveningWeight * 0.34f + isNightWeight * 0.08f
     val shimmerCount = 12 + (isEveningWeight * 6f).toInt()
-    val maxHalfWidth = width * (0.14f + isEveningWeight * 0.04f)
+    val maxHalfWidth = width * (0.14f + isEveningWeight * 0.04f) * (0.90f + 0.15f * intensityFactor)
     val centerX = width * (0.68f + isNightWeight * 0.08f)
     val lightColor = Color(palette.lightPathArgb)
 
     for (i in 0 until shimmerCount) {
         val progress = i.toFloat() / shimmerCount.toFloat()
         val y = horizonY + 8.dp.toPx() + seaHeight * pathDepthFraction * (progress * progress * 0.65f + progress * 0.35f)
+        val waveShift = sin(phaseRadians + progress * 4.2f) * width * 0.025f
+        val shimmerPulse = 0.72f + 0.28f * sin(phaseRadians * 2f - progress * 5.0f)
         val halfW = maxHalfWidth * (1f - progress * 0.68f) * (if (i % 2 == 0) 1f else 0.72f)
-        val alpha = (0.34f - progress * 0.25f) * (0.85f + isEveningWeight * 0.25f)
-        val strokeWidth = (2.8f - progress * 1.4f).dp.toPx()
+        val alpha = ((0.34f - progress * 0.24f) * (0.85f + isEveningWeight * 0.25f) * intensityFactor * shimmerPulse)
+            .coerceIn(0f, 0.85f)
+        val strokeWidth = (2.8f - progress * 1.3f).dp.toPx()
+        val cx = centerX + waveShift
 
         drawLine(
             brush = Brush.horizontalGradient(
@@ -394,11 +493,11 @@ private fun DrawScope.drawLightPath(
                 0.35f to lightColor.copy(alpha = alpha),
                 0.65f to lightColor.copy(alpha = alpha),
                 1.0f to Color.Transparent,
-                startX = centerX - halfW,
-                endX = centerX + halfW,
+                startX = cx - halfW,
+                endX = cx + halfW,
             ),
-            start = Offset(centerX - halfW, y),
-            end = Offset(centerX + halfW, y),
+            start = Offset(cx - halfW, y),
+            end = Offset(cx + halfW, y),
             strokeWidth = strokeWidth,
             cap = StrokeCap.Round,
         )

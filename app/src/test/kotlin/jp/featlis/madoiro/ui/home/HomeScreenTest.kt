@@ -15,8 +15,10 @@ import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
+import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
@@ -404,5 +406,115 @@ class HomeScreenTest {
             "Horizon ribbon width (${ribbonBounds.width}) should match left pane width (${leftPaneBounds.width})",
             kotlin.math.abs(leftPaneBounds.width - ribbonBounds.width) <= 2f,
         )
+    }
+
+    @Test
+    fun `control sheet shows wallpaper sliders only in wallpaper photo mode and resets defaults`() {
+        var settings by mutableStateOf(
+            AppearanceSettings(
+                backgroundStyle = BackgroundStyle.BEPPU_BAY,
+                wallpaperBrightness = -0.30f,
+                wallpaperOverlayOpacity = 0.85f,
+            ),
+        )
+
+        composeRule.setContent {
+            val palette = ScenePaletteResolver.resolve(minuteOfDay = 780, settings = settings)
+            HomeControlSheet(
+                palette = palette,
+                formattedTime = "13:00",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                initialTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onDismiss = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = { style -> settings = settings.copy(backgroundStyle = style) },
+                onSelectAccentPreference = {},
+                onSelectLightColorMode = { mode -> settings = settings.copy(lightColorMode = mode) },
+                onSelectAmbientClockEmphasis = { emphasis ->
+                    settings = settings.copy(ambientClockEmphasis = emphasis)
+                },
+                onSelectWallpaperBrightness = { b -> settings = settings.copy(wallpaperBrightness = b) },
+                onSelectWallpaperOverlayOpacity = { o -> settings = settings.copy(wallpaperOverlayOpacity = o) },
+                onEnterAmbientPreview = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        // BEPPU_BAY hides wallpaper sliders and reset button
+        assertEquals(0, composeRule.onAllNodesWithText("壁紙の明るさ").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("時間帯オーバーレイの濃さ").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("標準に戻す").fetchSemanticsNodes().size)
+
+        // Select light color mode & ambient emphasis chips
+        composeRule.onNodeWithText("プリズム").performScrollTo().performClick()
+        composeRule.onNodeWithText("控えめ").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(LightColorMode.FIXED_PRISM, settings.lightColorMode)
+        assertFalse(settings.ambientClockEmphasis)
+
+        // Switch to WALLPAPER_PHOTO -> sliders and reset appear
+        composeRule.onNodeWithText("端末の壁紙写真").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("壁紙の明るさ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("時間帯オーバーレイの濃さ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("標準に戻す").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0f, settings.wallpaperBrightness, 0.0001f)
+        assertEquals(0.50f, settings.wallpaperOverlayOpacity, 0.0001f)
+    }
+
+    @Test
+    fun `ambient clock emphasis false dims clock and renders safely`() {
+        val ambientController = AmbientStateController(idleTimeoutMs = 15_000L).apply {
+            enterAmbientNow()
+        }
+        val settings = AppearanceSettings(
+            sceneMode = SceneMode.NIGHT,
+            ambientClockEmphasis = false,
+        )
+        composeRule.setContent {
+            val palette = ScenePaletteResolver.resolve(minuteOfDay = 1380, settings = settings)
+            HomeScreen(
+                palette = palette,
+                formattedTime = "23:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = ambientController,
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        composeRule.onNodeWithText("23:00").assertIsDisplayed()
+        composeRule.onNodeWithText("12月7日（月）").assertIsDisplayed()
     }
 }

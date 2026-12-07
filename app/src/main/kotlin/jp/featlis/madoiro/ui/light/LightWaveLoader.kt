@@ -45,6 +45,8 @@ fun LightWaveLoader(
     palette: ResolvedScenePalette,
     allowInfiniteAnimations: Boolean,
     modifier: Modifier = Modifier,
+    externalWavePhaseProvider: (() -> Float)? = null,
+    externalParticlePhaseProvider: (() -> Float)? = null,
 ) {
     val waveColors = remember(palette.horizonRibbonColorsArgb) {
         palette.horizonRibbonColorsArgb.map { Color(it) }
@@ -75,27 +77,43 @@ fun LightWaveLoader(
         return
     }
 
-    val transition = rememberInfiniteTransition(label = "light_wave_loader")
-    val phaseState: State<Float> = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "wave_phase",
-    )
-    val particleState: State<Float> = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "particle_converge",
-    )
-    val safePhase = remember(phaseState) { phaseState }
-    val safeParticle = remember(particleState) { particleState }
+    val safePhaseProvider: () -> Float
+    val safeParticleProvider: () -> Float
+    if (externalWavePhaseProvider != null && externalParticlePhaseProvider != null) {
+        safePhaseProvider = externalWavePhaseProvider
+        safeParticleProvider = externalParticlePhaseProvider
+    } else {
+        val transition = rememberInfiniteTransition(label = "light_wave_loader")
+        val phaseState: State<Float> = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wave_phase",
+        )
+        val particleState: State<Float> = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "particle_converge",
+        )
+        safePhaseProvider = remember(phaseState) { { phaseState.value } }
+        safeParticleProvider = remember(particleState) { { particleState.value } }
+    }
+
+    val wave1 = remember { Path() }
+    val wave2 = remember { Path() }
+    val wave1Brush = remember(waveColors) {
+        Brush.horizontalGradient(waveColors.map { it.copy(alpha = 0.85f) })
+    }
+    val wave2Brush = remember(waveColors) {
+        Brush.horizontalGradient(waveColors.reversed().map { it.copy(alpha = 0.55f) })
+    }
     val particleColor = Color(palette.accentArgb)
     val secondaryParticle = Color(palette.orbPrimaryArgb)
 
@@ -107,11 +125,11 @@ fun LightWaveLoader(
         val w = size.width
         val h = size.height
         val centerY = h * 0.5f
-        val phase = safePhase.value
-        val pProgress = safeParticle.value
+        val phase = safePhaseProvider()
+        val pProgress = ((safeParticleProvider() % 1f) + 1f) % 1f
 
-        val wave1 = Path()
-        val wave2 = Path()
+        wave1.reset()
+        wave2.reset()
         val steps = 36
         for (i in 0..steps) {
             val fraction = i.toFloat() / steps.toFloat()
@@ -130,12 +148,12 @@ fun LightWaveLoader(
 
         drawPath(
             path = wave1,
-            brush = Brush.horizontalGradient(waveColors.map { it.copy(alpha = 0.85f) }),
+            brush = wave1Brush,
             style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
         )
         drawPath(
             path = wave2,
-            brush = Brush.horizontalGradient(waveColors.reversed().map { it.copy(alpha = 0.55f) }),
+            brush = wave2Brush,
             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
         )
 

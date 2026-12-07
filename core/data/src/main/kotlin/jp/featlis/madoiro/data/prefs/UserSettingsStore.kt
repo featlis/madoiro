@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import jp.featlis.madoiro.domain.model.AccentPreference
@@ -17,6 +18,7 @@ import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.FixedCityPresets
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.OrientationLockMode
@@ -55,11 +57,15 @@ class UserSettingsStore(
                 sceneMode = parseEnum(prefs[KEY_SCENE_MODE], SceneMode.AUTO),
                 lightIntensity = parseEnum(prefs[KEY_LIGHT_INTENSITY], LightIntensity.MEDIUM),
                 lightMotion = parseEnum(prefs[KEY_LIGHT_MOTION], LightMotion.DRIFT),
+                lightColorMode = parseEnum(prefs[KEY_LIGHT_COLOR_MODE], LightColorMode.TIME_SCENE),
+                ambientClockEmphasis = prefs[KEY_AMBIENT_CLOCK_EMPHASIS] ?: true,
                 backgroundStyle = parseEnum(prefs[KEY_BACKGROUND_STYLE], BackgroundStyle.BEPPU_BAY),
                 accentPreference = parseEnum(prefs[KEY_ACCENT_PREFERENCE], AccentPreference.AUTO_WALLPAPER),
                 monochromeIcons = prefs[KEY_MONOCHROME_ICONS] ?: false,
                 drawerViewMode = parseEnum(prefs[KEY_DRAWER_VIEW_MODE], DrawerViewMode.LIST),
                 orientationLock = parseEnum(prefs[KEY_ORIENTATION_LOCK], OrientationLockMode.AUTO),
+                wallpaperBrightness = (prefs[KEY_WALLPAPER_BRIGHTNESS] ?: 0f).coerceIn(-0.50f, 0.50f),
+                wallpaperOverlayOpacity = (prefs[KEY_WALLPAPER_OVERLAY_OPACITY] ?: 0.50f).coerceIn(0f, 1f),
             )
             if (syncMirrorPrefs != null && !syncMirrorPrefs.getBoolean(MIRROR_KEY_SEEDED, false)) {
                 writeAppearanceMirror(resolved)
@@ -85,11 +91,15 @@ class UserSettingsStore(
             sceneMode = parseEnum(prefs.getString(KEY_SCENE_MODE.name, null), SceneMode.AUTO),
             lightIntensity = parseEnum(prefs.getString(KEY_LIGHT_INTENSITY.name, null), LightIntensity.MEDIUM),
             lightMotion = parseEnum(prefs.getString(KEY_LIGHT_MOTION.name, null), LightMotion.DRIFT),
+            lightColorMode = parseEnum(prefs.getString(KEY_LIGHT_COLOR_MODE.name, null), LightColorMode.TIME_SCENE),
+            ambientClockEmphasis = prefs.getBoolean(KEY_AMBIENT_CLOCK_EMPHASIS.name, true),
             backgroundStyle = parseEnum(prefs.getString(KEY_BACKGROUND_STYLE.name, null), BackgroundStyle.BEPPU_BAY),
             accentPreference = parseEnum(prefs.getString(KEY_ACCENT_PREFERENCE.name, null), AccentPreference.AUTO_WALLPAPER),
             monochromeIcons = prefs.getBoolean(KEY_MONOCHROME_ICONS.name, false),
             drawerViewMode = parseEnum(prefs.getString(KEY_DRAWER_VIEW_MODE.name, null), DrawerViewMode.LIST),
             orientationLock = parseEnum(prefs.getString(KEY_ORIENTATION_LOCK.name, null), OrientationLockMode.AUTO),
+            wallpaperBrightness = prefs.getFloat(KEY_WALLPAPER_BRIGHTNESS.name, 0f).coerceIn(-0.50f, 0.50f),
+            wallpaperOverlayOpacity = prefs.getFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, 0.50f).coerceIn(0f, 1f),
         )
     }
 
@@ -133,16 +143,42 @@ class UserSettingsStore(
         dataStore.edit { prefs -> prefs[KEY_ORIENTATION_LOCK] = mode.name }
     }
 
+    suspend fun setLightColorMode(mode: LightColorMode) {
+        syncMirrorPrefs?.edit()?.putString(KEY_LIGHT_COLOR_MODE.name, mode.name)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_LIGHT_COLOR_MODE] = mode.name }
+    }
+
+    suspend fun setAmbientClockEmphasis(enabled: Boolean) {
+        syncMirrorPrefs?.edit()?.putBoolean(KEY_AMBIENT_CLOCK_EMPHASIS.name, enabled)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_AMBIENT_CLOCK_EMPHASIS] = enabled }
+    }
+
+    suspend fun setWallpaperBrightness(brightness: Float) {
+        val clamped = brightness.coerceIn(-0.50f, 0.50f)
+        syncMirrorPrefs?.edit()?.putFloat(KEY_WALLPAPER_BRIGHTNESS.name, clamped)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_WALLPAPER_BRIGHTNESS] = clamped }
+    }
+
+    suspend fun setWallpaperOverlayOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0f, 1f)
+        syncMirrorPrefs?.edit()?.putFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, clamped)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_WALLPAPER_OVERLAY_OPACITY] = clamped }
+    }
+
     private fun writeAppearanceMirror(settings: AppearanceSettings) {
         syncMirrorPrefs?.edit()
             ?.putString(KEY_SCENE_MODE.name, settings.sceneMode.name)
             ?.putString(KEY_LIGHT_INTENSITY.name, settings.lightIntensity.name)
             ?.putString(KEY_LIGHT_MOTION.name, settings.lightMotion.name)
+            ?.putString(KEY_LIGHT_COLOR_MODE.name, settings.lightColorMode.name)
+            ?.putBoolean(KEY_AMBIENT_CLOCK_EMPHASIS.name, settings.ambientClockEmphasis)
             ?.putString(KEY_BACKGROUND_STYLE.name, settings.backgroundStyle.name)
             ?.putString(KEY_ACCENT_PREFERENCE.name, settings.accentPreference.name)
             ?.putBoolean(KEY_MONOCHROME_ICONS.name, settings.monochromeIcons)
             ?.putString(KEY_DRAWER_VIEW_MODE.name, settings.drawerViewMode.name)
             ?.putString(KEY_ORIENTATION_LOCK.name, settings.orientationLock.name)
+            ?.putFloat(KEY_WALLPAPER_BRIGHTNESS.name, settings.wallpaperBrightness)
+            ?.putFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, settings.wallpaperOverlayOpacity)
             ?.putBoolean(MIRROR_KEY_SEEDED, true)
             ?.apply()
     }
@@ -180,11 +216,15 @@ class UserSettingsStore(
         private val KEY_SCENE_MODE = stringPreferencesKey("scene_mode")
         private val KEY_LIGHT_INTENSITY = stringPreferencesKey("light_intensity")
         private val KEY_LIGHT_MOTION = stringPreferencesKey("light_motion")
+        private val KEY_LIGHT_COLOR_MODE = stringPreferencesKey("light_color_mode")
+        private val KEY_AMBIENT_CLOCK_EMPHASIS = booleanPreferencesKey("ambient_clock_emphasis")
         private val KEY_BACKGROUND_STYLE = stringPreferencesKey("background_style")
         private val KEY_ACCENT_PREFERENCE = stringPreferencesKey("accent_preference")
         private val KEY_MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons")
         private val KEY_DRAWER_VIEW_MODE = stringPreferencesKey("drawer_view_mode")
         private val KEY_ORIENTATION_LOCK = stringPreferencesKey("orientation_lock")
+        private val KEY_WALLPAPER_BRIGHTNESS = floatPreferencesKey("wallpaper_brightness")
+        private val KEY_WALLPAPER_OVERLAY_OPACITY = floatPreferencesKey("wallpaper_overlay_opacity")
 
         private val KEY_SWIPE_DOWN_ACTION = stringPreferencesKey("swipe_down_action")
         private val KEY_WEATHER_LOCATION_MODE = stringPreferencesKey("weather_location_mode")

@@ -16,14 +16,17 @@ import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
+import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -369,5 +372,98 @@ class SettingsUiTest {
         composeRule.onNodeWithContentDescription("戻る").performClick()
         composeRule.waitForIdle()
         assertEquals(1, closedCount)
+    }
+
+    @Test
+    fun `settings screen shows light color modes and conditional wallpaper sliders`() {
+        var appearanceSettings by mutableStateOf(
+            AppearanceSettings(
+                sceneMode = SceneMode.MORNING,
+                backgroundStyle = BackgroundStyle.BEPPU_BAY,
+                wallpaperBrightness = 0.25f,
+                wallpaperOverlayOpacity = 0.90f,
+            ),
+        )
+
+        composeRule.setContent {
+            val palette = ScenePaletteResolver.resolve(480, appearanceSettings)
+            SettingsScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                subScreen = SettingsSubScreen.ROOT,
+                appearanceSettings = appearanceSettings,
+                contextSettings = ContextSettings(),
+                favoriteApps = emptyList(),
+                hiddenApps = emptyList(),
+                probeResult = sampleProbe(),
+                iconCache = null,
+                iconLoader = null,
+                iconCacheMetrics = null,
+                isDebug = false,
+                animationsEnabled = false,
+                onClose = {},
+                onSelectSubScreen = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = { style ->
+                    appearanceSettings = appearanceSettings.copy(backgroundStyle = style)
+                },
+                onSelectAccentPreference = {},
+                onSelectMonochromeIcons = {},
+                onSelectLightColorMode = { mode ->
+                    appearanceSettings = appearanceSettings.copy(lightColorMode = mode)
+                },
+                onSelectAmbientClockEmphasis = { emphasis ->
+                    appearanceSettings = appearanceSettings.copy(ambientClockEmphasis = emphasis)
+                },
+                onSelectWallpaperBrightness = { b ->
+                    appearanceSettings = appearanceSettings.copy(wallpaperBrightness = b)
+                },
+                onSelectWallpaperOverlayOpacity = { o ->
+                    appearanceSettings = appearanceSettings.copy(wallpaperOverlayOpacity = o)
+                },
+                onEnterAmbientPreview = {},
+                onSelectWeatherLocationMode = {},
+                onSelectFixedCityId = {},
+                onSaveCustomCity = { _, _, _ -> },
+                onSelectSwipeDownAction = {},
+                onSelectDrawerViewMode = {},
+                onSelectOrientationLock = {},
+                onOpenFavoritesPicker = {},
+                onReorderFavorites = {},
+                onToggleFavorite = {},
+                onUnhideApp = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        // Hidden under BEPPU_BAY
+        assertEquals(0, composeRule.onAllNodesWithText("壁紙の明るさ").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("時間帯オーバーレイの濃さ").fetchSemanticsNodes().size)
+
+        // Select light color mode and ambient clock emphasis
+        composeRule.onNodeWithText("夕光").performScrollTo().performClick()
+        composeRule.onNodeWithText("控えめ").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(LightColorMode.FIXED_EVENING, appearanceSettings.lightColorMode)
+        assertFalse(appearanceSettings.ambientClockEmphasis)
+
+        // Enable WALLPAPER_PHOTO and verify sliders + reset
+        composeRule.onNodeWithText("端末の壁紙写真").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("壁紙の明るさ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("時間帯オーバーレイの濃さ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("標準に戻す").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0f, appearanceSettings.wallpaperBrightness, 0.0001f)
+        assertEquals(0.50f, appearanceSettings.wallpaperOverlayOpacity, 0.0001f)
     }
 }

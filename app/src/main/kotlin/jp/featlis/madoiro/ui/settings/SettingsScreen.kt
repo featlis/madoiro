@@ -75,6 +75,7 @@ import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.OrientationLockMode
@@ -83,6 +84,9 @@ import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
 import jp.featlis.madoiro.domain.model.TimeScene
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
+import jp.featlis.madoiro.ui.home.AMBIENT_CLOCK_EMPHASIS_OPTIONS
+import jp.featlis.madoiro.ui.home.LIGHT_COLOR_MODE_OPTIONS
+import jp.featlis.madoiro.ui.home.WallpaperAdjustmentControls
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
@@ -120,6 +124,10 @@ fun SettingsScreen(
     onSelectBackgroundStyle: (BackgroundStyle) -> Unit,
     onSelectAccentPreference: (AccentPreference) -> Unit,
     onSelectMonochromeIcons: (Boolean) -> Unit,
+    onSelectLightColorMode: (LightColorMode) -> Unit = {},
+    onSelectAmbientClockEmphasis: (Boolean) -> Unit = {},
+    onSelectWallpaperBrightness: (Float) -> Unit = {},
+    onSelectWallpaperOverlayOpacity: (Float) -> Unit = {},
     onEnterAmbientPreview: () -> Unit,
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
     onSelectFixedCityId: (String) -> Unit,
@@ -272,6 +280,10 @@ fun SettingsScreen(
                                 onSelectSceneMode = onSelectSceneMode,
                                 onSelectLightIntensity = onSelectLightIntensity,
                                 onSelectLightMotion = onSelectLightMotion,
+                                onSelectLightColorMode = onSelectLightColorMode,
+                                onSelectAmbientClockEmphasis = onSelectAmbientClockEmphasis,
+                                onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+                                onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
                                 onSelectBackgroundStyle = onSelectBackgroundStyle,
                                 onSelectAccentPreference = onSelectAccentPreference,
                                 onSelectMonochromeIcons = onSelectMonochromeIcons,
@@ -335,6 +347,10 @@ private fun SettingsRootContent(
     onSelectSceneMode: (SceneMode) -> Unit,
     onSelectLightIntensity: (LightIntensity) -> Unit,
     onSelectLightMotion: (LightMotion) -> Unit,
+    onSelectLightColorMode: (LightColorMode) -> Unit,
+    onSelectAmbientClockEmphasis: (Boolean) -> Unit,
+    onSelectWallpaperBrightness: (Float) -> Unit,
+    onSelectWallpaperOverlayOpacity: (Float) -> Unit,
     onSelectBackgroundStyle: (BackgroundStyle) -> Unit,
     onSelectAccentPreference: (AccentPreference) -> Unit,
     onSelectMonochromeIcons: (Boolean) -> Unit,
@@ -436,6 +452,14 @@ private fun SettingsRootContent(
             )
 
             SettingsChipGroup(
+                title = "光の色",
+                palette = palette,
+                options = LIGHT_COLOR_MODE_OPTIONS,
+                selected = appearanceSettings.lightColorMode,
+                onSelect = onSelectLightColorMode,
+            )
+
+            SettingsChipGroup(
                 title = "背景スタイル",
                 palette = palette,
                 options = listOf(
@@ -444,6 +468,13 @@ private fun SettingsRootContent(
                 ),
                 selected = appearanceSettings.backgroundStyle,
                 onSelect = onSelectBackgroundStyle,
+            )
+
+            WallpaperAdjustmentControls(
+                palette = palette,
+                settings = appearanceSettings,
+                onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+                onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
             )
 
             SettingsChipGroup(
@@ -457,6 +488,14 @@ private fun SettingsRootContent(
                 ),
                 selected = appearanceSettings.accentPreference,
                 onSelect = onSelectAccentPreference,
+            )
+
+            SettingsChipGroup(
+                title = "アンビエント時の時計・日付",
+                palette = palette,
+                options = AMBIENT_CLOCK_EMPHASIS_OPTIONS,
+                selected = appearanceSettings.ambientClockEmphasis,
+                onSelect = onSelectAmbientClockEmphasis,
             )
 
             SettingsChipGroup(

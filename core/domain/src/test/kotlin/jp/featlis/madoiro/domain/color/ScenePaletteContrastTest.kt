@@ -4,11 +4,13 @@ import jp.featlis.madoiro.domain.model.AccentPair
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.TimeScene
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Locale
@@ -112,13 +114,14 @@ class ScenePaletteContrastTest {
         ) {
             val orbOptions = listOf(0 to 0f, palette.orbPrimaryArgb to palette.orbClockMaxAlpha, palette.orbSecondaryArgb to palette.orbClockMaxAlpha)
             for (rawBg in candidateBaseBgs) {
+                val brightenedBg = ScenePaletteResolver.applyWallpaperBrightness(rawBg, palette.wallpaperBrightness)
                 val washedBg = if (palette.wallpaperWashAlpha > 0f) {
                     ArgbColor.compositeOver(
                         palette.wallpaperWashArgb.withAlpha(palette.wallpaperWashAlpha),
-                        rawBg.opaque(),
+                        brightenedBg,
                     )
                 } else {
-                    rawBg.opaque()
+                    brightenedBg
                 }
 
                 for ((orbArgb, orbAlpha) in orbOptions) {
@@ -356,6 +359,96 @@ class ScenePaletteContrastTest {
                 "wallpaperBoundary(clock=${format(worstWallpaperBoundaryClock)}, text=${format(worstWallpaperBoundaryText)}) | " +
                 "accentOnCard=${format(worstAccentOnCard)}",
         )
+
+        // 5. All 6 LightColorModes x 5 steady scenes x 3 intensities x both styles + wallpaper sliders
+        val opacities = listOf(0.0f, 0.50f, 1.0f)
+        val brightnesses = listOf(-0.50f, 0.0f, 0.50f)
+        for ((_, minute) in steadyMinutes) {
+            for (colorMode in LightColorMode.entries) {
+                for (intensity in LightIntensity.entries) {
+                    val beppu = ScenePaletteResolver.resolve(
+                        minuteOfDay = minute,
+                        settings = AppearanceSettings(
+                            sceneMode = SceneMode.AUTO,
+                            lightIntensity = intensity,
+                            lightMotion = LightMotion.DRIFT,
+                            lightColorMode = colorMode,
+                            backgroundStyle = BackgroundStyle.BEPPU_BAY,
+                        ),
+                    )
+                    checkPalette(beppu, listOf(beppu.skyTopArgb, beppu.skyMidArgb), "colorMode_$colorMode")
+
+                    for ((_, sample) in wallpaperPresets) {
+                        for (opacity in opacities) {
+                            for (brightness in brightnesses) {
+                                val wp = ScenePaletteResolver.resolve(
+                                    minuteOfDay = minute,
+                                    settings = AppearanceSettings(
+                                        sceneMode = SceneMode.AUTO,
+                                        lightIntensity = intensity,
+                                        lightMotion = LightMotion.DRIFT,
+                                        lightColorMode = colorMode,
+                                        backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                                        wallpaperBrightness = brightness,
+                                        wallpaperOverlayOpacity = opacity,
+                                    ),
+                                    wallpaperSample = sample,
+                                )
+                                checkPalette(wp, sample.sampleBackgroundsArgb, "wp_${colorMode}_${opacity}_$brightness")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `intensity differentiation and steady period caching and beppu invariance hold`() {
+        for (scene in TimeScene.entries) {
+            val minute = steadyMinutes.getValue(scene)
+            val weak = ScenePaletteResolver.resolve(
+                minute,
+                AppearanceSettings(lightIntensity = LightIntensity.WEAK),
+            )
+            val strong = ScenePaletteResolver.resolve(
+                minute,
+                AppearanceSettings(lightIntensity = LightIntensity.STRONG),
+            )
+            assertTrue(
+                "orbSeaMaxAlpha STRONG(${strong.orbSeaMaxAlpha}) >= 2.5x WEAK(${weak.orbSeaMaxAlpha}) for $scene",
+                strong.orbSeaMaxAlpha >= weak.orbSeaMaxAlpha * 2.5f,
+            )
+            assertTrue(
+                "clockGlowAlpha STRONG(${strong.clockGlowAlpha}) >= 2.5x WEAK(${weak.clockGlowAlpha}) for $scene",
+                strong.clockGlowAlpha >= weak.clockGlowAlpha * 2.5f,
+            )
+        }
+
+        // BEPPU_BAY is completely unaffected by wallpaperBrightness and wallpaperOverlayOpacity
+        val beppuBaseline = ScenePaletteResolver.resolve(
+            minuteOfDay = 480,
+            settings = AppearanceSettings(
+                backgroundStyle = BackgroundStyle.BEPPU_BAY,
+                wallpaperBrightness = 0f,
+                wallpaperOverlayOpacity = 0.50f,
+            ),
+        )
+        val beppuAltered = ScenePaletteResolver.resolve(
+            minuteOfDay = 480,
+            settings = AppearanceSettings(
+                backgroundStyle = BackgroundStyle.BEPPU_BAY,
+                wallpaperBrightness = -0.50f,
+                wallpaperOverlayOpacity = 0.0f,
+            ),
+        )
+        assertEquals(beppuBaseline, beppuAltered)
+
+        // Steady period cache returns identical instance across consecutive steady minutes
+        val settings = AppearanceSettings(sceneMode = SceneMode.AUTO, lightColorMode = LightColorMode.TIME_SCENE)
+        val p1200 = ScenePaletteResolver.resolve(720, settings)
+        val p1201 = ScenePaletteResolver.resolve(721, settings)
+        assertSame(p1200, p1201)
     }
 
     private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)

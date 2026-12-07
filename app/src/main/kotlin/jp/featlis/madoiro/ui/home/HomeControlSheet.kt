@@ -65,6 +65,7 @@ import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.OrientationLockMode
@@ -99,6 +100,10 @@ fun HomeControlSheet(
     onSelectLightMotion: (LightMotion) -> Unit,
     onSelectBackgroundStyle: (BackgroundStyle) -> Unit,
     onSelectAccentPreference: (AccentPreference) -> Unit,
+    onSelectLightColorMode: (LightColorMode) -> Unit = {},
+    onSelectAmbientClockEmphasis: (Boolean) -> Unit = {},
+    onSelectWallpaperBrightness: (Float) -> Unit = {},
+    onSelectWallpaperOverlayOpacity: (Float) -> Unit = {},
     onEnterAmbientPreview: () -> Unit,
     onRequestDefaultHome: () -> Unit,
     onOpenHomeSettings: () -> Unit,
@@ -230,6 +235,10 @@ fun HomeControlSheet(
                                     onSelectSceneMode = onSelectSceneMode,
                                     onSelectLightIntensity = onSelectLightIntensity,
                                     onSelectLightMotion = onSelectLightMotion,
+                                    onSelectLightColorMode = onSelectLightColorMode,
+                                    onSelectAmbientClockEmphasis = onSelectAmbientClockEmphasis,
+                                    onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+                                    onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
                                     onSelectBackgroundStyle = onSelectBackgroundStyle,
                                     onSelectAccentPreference = onSelectAccentPreference,
                                     onSelectMonochromeIcons = onSelectMonochromeIcons,
@@ -284,6 +293,10 @@ private fun AppearanceTabContent(
     onSelectSceneMode: (SceneMode) -> Unit,
     onSelectLightIntensity: (LightIntensity) -> Unit,
     onSelectLightMotion: (LightMotion) -> Unit,
+    onSelectLightColorMode: (LightColorMode) -> Unit,
+    onSelectAmbientClockEmphasis: (Boolean) -> Unit,
+    onSelectWallpaperBrightness: (Float) -> Unit,
+    onSelectWallpaperOverlayOpacity: (Float) -> Unit,
     onSelectBackgroundStyle: (BackgroundStyle) -> Unit,
     onSelectAccentPreference: (AccentPreference) -> Unit,
     onSelectMonochromeIcons: (Boolean) -> Unit,
@@ -383,6 +396,14 @@ private fun AppearanceTabContent(
     )
 
     OptionChipGroup(
+        title = "光の色",
+        palette = palette,
+        options = LIGHT_COLOR_MODE_OPTIONS,
+        selected = settings.lightColorMode,
+        onSelect = onSelectLightColorMode,
+    )
+
+    OptionChipGroup(
         title = "背景スタイル",
         palette = palette,
         options = listOf(
@@ -391,6 +412,13 @@ private fun AppearanceTabContent(
         ),
         selected = settings.backgroundStyle,
         onSelect = onSelectBackgroundStyle,
+    )
+
+    WallpaperAdjustmentControls(
+        palette = palette,
+        settings = settings,
+        onSelectWallpaperBrightness = onSelectWallpaperBrightness,
+        onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
     )
 
     OptionChipGroup(
@@ -404,6 +432,14 @@ private fun AppearanceTabContent(
         ),
         selected = settings.accentPreference,
         onSelect = onSelectAccentPreference,
+    )
+
+    OptionChipGroup(
+        title = "アンビエント時の時計・日付",
+        palette = palette,
+        options = AMBIENT_CLOCK_EMPHASIS_OPTIONS,
+        selected = settings.ambientClockEmphasis,
+        onSelect = onSelectAmbientClockEmphasis,
     )
 
     OptionChipGroup(

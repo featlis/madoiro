@@ -8,6 +8,7 @@ import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.DrawerViewMode
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.OrientationLockMode
@@ -63,21 +64,29 @@ class UserSettingsStoreTest {
         store.setSceneMode(SceneMode.EVENING)
         store.setLightIntensity(LightIntensity.STRONG)
         store.setLightMotion(LightMotion.STATIC)
+        store.setLightColorMode(LightColorMode.FIXED_SEA)
+        store.setAmbientClockEmphasis(false)
         store.setBackgroundStyle(BackgroundStyle.WALLPAPER_PHOTO)
         store.setAccentPreference(AccentPreference.SEA)
         store.setMonochromeIcons(true)
         store.setDrawerViewMode(DrawerViewMode.GRID)
         store.setOrientationLock(OrientationLockMode.LANDSCAPE)
+        store.setWallpaperBrightness(-0.80f) // clamped to -0.50f
+        store.setWallpaperOverlayOpacity(1.50f) // clamped to 1.0f
 
         val updated = store.appearanceSettings.first()
         assertEquals(SceneMode.EVENING, updated.sceneMode)
         assertEquals(LightIntensity.STRONG, updated.lightIntensity)
         assertEquals(LightMotion.STATIC, updated.lightMotion)
+        assertEquals(LightColorMode.FIXED_SEA, updated.lightColorMode)
+        assertEquals(false, updated.ambientClockEmphasis)
         assertEquals(BackgroundStyle.WALLPAPER_PHOTO, updated.backgroundStyle)
         assertEquals(AccentPreference.SEA, updated.accentPreference)
         assertEquals(true, updated.monochromeIcons)
         assertEquals(DrawerViewMode.GRID, updated.drawerViewMode)
         assertEquals(OrientationLockMode.LANDSCAPE, updated.orientationLock)
+        assertEquals(-0.50f, updated.wallpaperBrightness, 0.001f)
+        assertEquals(1.0f, updated.wallpaperOverlayOpacity, 0.001f)
     }
 
     @Test
@@ -96,10 +105,18 @@ class UserSettingsStoreTest {
         val writer = UserSettingsStore(dataStore, mirrorPrefs)
         writer.setBackgroundStyle(BackgroundStyle.WALLPAPER_PHOTO)
         writer.setOrientationLock(OrientationLockMode.PORTRAIT)
+        writer.setLightColorMode(LightColorMode.FIXED_PRISM)
+        writer.setAmbientClockEmphasis(false)
+        writer.setWallpaperBrightness(0.25f)
+        writer.setWallpaperOverlayOpacity(0.50f)
 
         val reader = UserSettingsStore(dataStore, mirrorPrefs)
         val syncSnapshot = reader.readInitialAppearanceSync()
         assertEquals(BackgroundStyle.WALLPAPER_PHOTO, syncSnapshot.backgroundStyle)
         assertEquals(OrientationLockMode.PORTRAIT, syncSnapshot.orientationLock)
+        assertEquals(LightColorMode.FIXED_PRISM, syncSnapshot.lightColorMode)
+        assertEquals(false, syncSnapshot.ambientClockEmphasis)
+        assertEquals(0.25f, syncSnapshot.wallpaperBrightness, 0.001f)
+        assertEquals(0.50f, syncSnapshot.wallpaperOverlayOpacity, 0.001f)
     }
 }

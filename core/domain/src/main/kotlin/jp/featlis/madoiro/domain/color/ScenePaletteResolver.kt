@@ -4,6 +4,7 @@ import jp.featlis.madoiro.domain.model.AccentPair
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.SceneMode
@@ -51,11 +52,15 @@ data class ResolvedScenePalette(
     val accentArgb: Int,
     val onAccentArgb: Int,
     val horizonRibbonColorsArgb: List<Int>,
+    val lightSpectrumArgb: List<Int>,
     val matchedRowLayer1Argb: Int,
     val matchedRowLayer2Argb: Int,
     val backgroundStyle: BackgroundStyle,
     val lightIntensity: LightIntensity,
     val lightMotion: LightMotion,
+    val lightColorMode: LightColorMode,
+    val wallpaperBrightness: Float,
+    val wallpaperOverlayOpacity: Float,
 )
 
 object ScenePaletteResolver {
@@ -71,6 +76,57 @@ object ScenePaletteResolver {
         0xFFCF7A91.toInt(),
         0xFFE9B872.toInt(),
     )
+
+    private val SCENE_SPECTRA: Map<TimeScene, List<Int>> = mapOf(
+        TimeScene.DAWN to listOf(
+            0xFF4B67A8.toInt(),
+            0xFF8367A8.toInt(),
+            0xFFD68096.toInt(),
+            0xFFF0A99A.toInt(),
+        ),
+        TimeScene.MORNING to listOf(
+            0xFF9CC6D8.toInt(),
+            0xFFD68096.toInt(),
+            0xFFF2C98A.toInt(),
+            0xFFF6D7A6.toInt(),
+        ),
+        TimeScene.DAY to listOf(
+            0xFF7AB6E6.toInt(),
+            0xFF4B79B8.toInt(),
+            0xFFF2D87A.toInt(),
+            0xFFF5E5A8.toInt(),
+        ),
+        TimeScene.EVENING to listOf(
+            0xFF7D63AE.toInt(),
+            0xFFDC7A98.toInt(),
+            0xFFE8945A.toInt(),
+            0xFFF5A46C.toInt(),
+        ),
+        TimeScene.NIGHT to listOf(
+            0xFF36558F.toInt(),
+            0xFF4D76B8.toInt(),
+            0xFF7D63AE.toInt(),
+            0xFF8BA8D6.toInt(),
+        ),
+    )
+
+    private val FIXED_SEA_SPECTRUM: List<Int> = listOf(
+        0xFF256857.toInt(),
+        0xFF3F9485.toInt(),
+        0xFF6FD1B8.toInt(),
+        0xFF9CC6D8.toInt(),
+    )
+
+    private data class CacheKey(
+        val steadyScene: TimeScene?,
+        val boundaryMinute: Int?,
+        val settings: AppearanceSettings,
+        val wallpaperSample: WallpaperBackdropSample?,
+        val previousIsLight: Boolean?,
+    )
+
+    @Volatile
+    private var lastResolvedCache: Pair<CacheKey, ResolvedScenePalette>? = null
 
     private data class SceneSpec(
         val scene: TimeScene,
@@ -271,7 +327,22 @@ object ScenePaletteResolver {
         previousIsLight: Boolean? = null,
     ): ResolvedScenePalette {
         val normalizedMinute = normalizeMinute(minuteOfDay)
-        val schedule = when (settings.sceneMode) {
+        val normalizedSettings = if (settings.backgroundStyle == BackgroundStyle.BEPPU_BAY) {
+            settings.copy(wallpaperBrightness = 0f, wallpaperOverlayOpacity = 1f)
+        } else {
+            settings.copy(
+                wallpaperBrightness = settings.wallpaperBrightness.coerceIn(-0.50f, 0.50f),
+                wallpaperOverlayOpacity = settings.wallpaperOverlayOpacity.coerceIn(0f, 1f),
+            )
+        }
+        val cacheKey = buildCacheKey(normalizedMinute, normalizedSettings, wallpaperSample, previousIsLight)
+        lastResolvedCache?.let { (cachedKey, cachedPalette) ->
+            if (cachedKey == cacheKey) {
+                return cachedPalette
+            }
+        }
+
+        val schedule = when (normalizedSettings.sceneMode) {
             SceneMode.AUTO -> resolveSchedule(normalizedMinute, previousIsLight)
             SceneMode.DAWN -> ScheduleSample(TimeScene.DAWN, TimeScene.DAWN, 0f, TimeScene.DAWN)
             SceneMode.MORNING -> ScheduleSample(TimeScene.MORNING, TimeScene.MORNING, 0f, TimeScene.MORNING)
@@ -293,64 +364,122 @@ object ScenePaletteResolver {
         val mountainFar = OklabColor.lerpOklab(fromSpec.mountainFar, toSpec.mountainFar, t)
         val mountainNear = OklabColor.lerpOklab(fromSpec.mountainNear, toSpec.mountainNear, t)
         val celestial = OklabColor.lerpOklab(fromSpec.celestial, toSpec.celestial, t)
-        val lightPath = OklabColor.lerpOklab(fromSpec.lightPath, toSpec.lightPath, t)
-        val orbPrimary = OklabColor.lerpOklab(fromSpec.orbPrimary, toSpec.orbPrimary, t)
-        val orbSecondary = OklabColor.lerpOklab(fromSpec.orbSecondary, toSpec.orbSecondary, t)
 
-        val orbClockFrom = scaledOrbAlpha(fromSpec, settings.lightIntensity, settings.lightMotion)
-        val orbClockTo = scaledOrbAlpha(toSpec, settings.lightIntensity, settings.lightMotion)
-        val orbClockDom = scaledOrbAlpha(domSpec, settings.lightIntensity, settings.lightMotion)
-        val orbClockMaxAlpha = minOf(lerpFloat(orbClockFrom, orbClockTo, t), orbClockDom)
-
-        val orbSeaMaxAlpha = if (settings.lightMotion == LightMotion.OFF) {
-            0f
+        val lightSpectrum = resolveLightSpectrum(
+            mode = normalizedSettings.lightColorMode,
+            fromScene = schedule.fromScene,
+            toScene = schedule.toScene,
+            blendFraction = t,
+        )
+        val (orbPrimary, orbSecondary, lightPath) = if (normalizedSettings.lightColorMode == LightColorMode.TIME_SCENE) {
+            Triple(
+                OklabColor.lerpOklab(fromSpec.orbPrimary, toSpec.orbPrimary, t),
+                OklabColor.lerpOklab(fromSpec.orbSecondary, toSpec.orbSecondary, t),
+                OklabColor.lerpOklab(fromSpec.lightPath, toSpec.lightPath, t),
+            )
         } else {
-            0.20f * settings.lightIntensity.scale
+            Triple(
+                lightSpectrum[1],
+                lightSpectrum[2],
+                lightSpectrum.last(),
+            )
         }
 
-        val clockGlowFrom = scaledClockGlowAlpha(fromSpec, settings.lightIntensity)
-        val clockGlowTo = scaledClockGlowAlpha(toSpec, settings.lightIntensity)
-        val clockGlowDom = scaledClockGlowAlpha(domSpec, settings.lightIntensity)
-        val clockGlowAlpha = minOf(lerpFloat(clockGlowFrom, clockGlowTo, t), clockGlowDom)
+        val effectiveClockGlowColor = if (normalizedSettings.lightColorMode == LightColorMode.TIME_SCENE) {
+            domSpec.clockGlow
+        } else if (domSpec.scene.isLight) {
+            OklabColor.lerpOklab(domSpec.clockGlow, lightSpectrum.first(), 0.28f)
+        } else {
+            OklabColor.lerpOklab(domSpec.clockGlow, lightSpectrum.first(), 0.35f)
+        }
 
-        val wallpaperWashAlpha = when (settings.backgroundStyle) {
+        val rawOrbClockFrom = scaledOrbAlpha(fromSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
+        val rawOrbClockTo = scaledOrbAlpha(toSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
+        val rawOrbClockDom = scaledOrbAlpha(domSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
+        var orbClockMaxAlpha = minOf(lerpFloat(rawOrbClockFrom, rawOrbClockTo, t), rawOrbClockDom)
+
+        val orbSeaMaxAlpha = if (normalizedSettings.lightMotion == LightMotion.OFF) {
+            0f
+        } else {
+            when (normalizedSettings.lightIntensity) {
+                LightIntensity.WEAK -> 0.14f
+                LightIntensity.MEDIUM -> 0.32f
+                LightIntensity.STRONG -> 0.58f
+            }
+        }
+
+        val clockGlowFrom = scaledClockGlowAlpha(fromSpec, normalizedSettings.lightIntensity)
+        val clockGlowTo = scaledClockGlowAlpha(toSpec, normalizedSettings.lightIntensity)
+        val clockGlowDom = scaledClockGlowAlpha(domSpec, normalizedSettings.lightIntensity)
+        var clockGlowAlpha = minOf(lerpFloat(clockGlowFrom, clockGlowTo, t), clockGlowDom)
+
+        val effectiveBrightness = normalizedSettings.wallpaperBrightness
+        val effectiveOverlayOpacity = normalizedSettings.wallpaperOverlayOpacity
+
+        val wallpaperWashAlpha = when (normalizedSettings.backgroundStyle) {
             BackgroundStyle.BEPPU_BAY -> 0f
-            BackgroundStyle.WALLPAPER_PHOTO -> if (domSpec.scene.isLight) 0.22f else 0.26f
+            BackgroundStyle.WALLPAPER_PHOTO -> (if (domSpec.scene.isLight) 0.24f else 0.28f) * effectiveOverlayOpacity
         }
         val wallpaperWashArgb = skyMid
 
-        val candidateBackgrounds = when (settings.backgroundStyle) {
+        val candidateBackgrounds = when (normalizedSettings.backgroundStyle) {
             BackgroundStyle.BEPPU_BAY -> listOf(skyTop, skyMid)
             BackgroundStyle.WALLPAPER_PHOTO -> {
                 val raw = wallpaperSample?.sampleBackgroundsArgb?.takeIf { it.isNotEmpty() }
                     ?: listOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt())
                 raw.map { bg ->
-                    ArgbColor.compositeOver(wallpaperWashArgb.withAlpha(wallpaperWashAlpha), bg.opaque())
+                    val brightened = applyWallpaperBrightness(bg, effectiveBrightness)
+                    if (wallpaperWashAlpha > 0f) {
+                        ArgbColor.compositeOver(wallpaperWashArgb.withAlpha(wallpaperWashAlpha), brightened)
+                    } else {
+                        brightened
+                    }
                 }
             }
+        }
+
+        val baseScrimAlpha = when (normalizedSettings.backgroundStyle) {
+            BackgroundStyle.BEPPU_BAY -> domSpec.baseScrimAlpha
+            BackgroundStyle.WALLPAPER_PHOTO -> domSpec.baseScrimAlpha * effectiveOverlayOpacity
+        }
+
+        if (normalizedSettings.lightColorMode != LightColorMode.TIME_SCENE) {
+            val safeCap = solveSafeClockGlowCap(
+                candidateBaseBackgrounds = candidateBackgrounds,
+                scrimArgb = domSpec.scrim,
+                clockInkArgb = domSpec.clockInk,
+                secondaryInkArgb = domSpec.secondaryInk,
+                hintInkArgb = domSpec.hintInk,
+                clockGlowArgb = effectiveClockGlowColor,
+                orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+                requestedClockGlowAlpha = clockGlowAlpha,
+                requestedOrbClockAlpha = orbClockMaxAlpha,
+            )
+            clockGlowAlpha = safeCap.first
+            orbClockMaxAlpha = safeCap.second
         }
 
         val scrimAlpha = ContrastGuard.solveMinScrimAlpha(
             candidateBaseBackgrounds = candidateBackgrounds,
             scrimArgb = domSpec.scrim,
-            baseScrimAlpha = domSpec.baseScrimAlpha,
+            baseScrimAlpha = baseScrimAlpha,
             clockInkArgb = domSpec.clockInk,
             secondaryInkArgb = domSpec.secondaryInk,
             hintInkArgb = domSpec.hintInk,
-            clockGlowArgb = domSpec.clockGlow,
+            clockGlowArgb = effectiveClockGlowColor,
             clockGlowAlpha = clockGlowAlpha,
             orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
             orbClockAlpha = orbClockMaxAlpha,
         )
 
         val cardAlpha = when {
-            settings.backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO &&
+            normalizedSettings.backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO &&
                 domSpec.scene.isLight &&
                 (wallpaperSample == null || wallpaperSample.isDarkOrUnknown) -> 0.97f
             else -> 0.90f
         }
 
-        val accentPair = when (settings.accentPreference) {
+        val accentPair = when (normalizedSettings.accentPreference) {
             AccentPreference.AUTO_WALLPAPER -> OklabColor.snapToAccentPair(wallpaperSample?.primaryColorArgb)
             AccentPreference.MORNING -> AccentPair.MORNING
             AccentPreference.SEA -> AccentPair.SEA
@@ -359,7 +488,7 @@ object ScenePaletteResolver {
         val accentArgb = if (domSpec.scene.isLight) accentPair.lightAccentArgb else accentPair.darkAccentArgb
         val onAccentArgb = if (domSpec.scene.isLight) accentPair.lightOnAccentArgb else accentPair.darkOnAccentArgb
 
-        return ResolvedScenePalette(
+        val resolved = ResolvedScenePalette(
             activeScene = domSpec.scene,
             isLight = domSpec.scene.isLight,
             blendFromScene = schedule.fromScene,
@@ -382,7 +511,7 @@ object ScenePaletteResolver {
             scrimAlpha = scrimAlpha,
             wallpaperWashArgb = wallpaperWashArgb,
             wallpaperWashAlpha = wallpaperWashAlpha,
-            clockGlowArgb = domSpec.clockGlow,
+            clockGlowArgb = effectiveClockGlowColor,
             clockGlowAlpha = clockGlowAlpha,
             clockInkArgb = domSpec.clockInk,
             cardSurfaceArgb = domSpec.cardSurface,
@@ -393,13 +522,159 @@ object ScenePaletteResolver {
             accentPair = accentPair,
             accentArgb = accentArgb,
             onAccentArgb = onAccentArgb,
-            horizonRibbonColorsArgb = HORIZON_RIBBON_COLORS_ARGB,
+            horizonRibbonColorsArgb = lightSpectrum,
+            lightSpectrumArgb = lightSpectrum,
             matchedRowLayer1Argb = orbPrimary.withAlpha(0.14f),
             matchedRowLayer2Argb = accentArgb.withAlpha(0.18f),
-            backgroundStyle = settings.backgroundStyle,
-            lightIntensity = settings.lightIntensity,
-            lightMotion = settings.lightMotion,
+            backgroundStyle = normalizedSettings.backgroundStyle,
+            lightIntensity = normalizedSettings.lightIntensity,
+            lightMotion = normalizedSettings.lightMotion,
+            lightColorMode = normalizedSettings.lightColorMode,
+            wallpaperBrightness = effectiveBrightness,
+            wallpaperOverlayOpacity = effectiveOverlayOpacity,
         )
+        lastResolvedCache = cacheKey to resolved
+        return resolved
+    }
+
+    fun applyWallpaperBrightness(
+        backgroundArgb: Int,
+        brightness: Float,
+    ): Int {
+        val opaqueBg = backgroundArgb.opaque()
+        val clamped = brightness.coerceIn(-0.50f, 0.50f)
+        return when {
+            clamped < -0.001f -> ArgbColor.compositeOver(0xFF000000.toInt().withAlpha(-clamped), opaqueBg)
+            clamped > 0.001f -> ArgbColor.compositeOver(0xFFFFFFFF.toInt().withAlpha(clamped), opaqueBg)
+            else -> opaqueBg
+        }
+    }
+
+    private fun buildCacheKey(
+        normalizedMinute: Int,
+        normalizedSettings: AppearanceSettings,
+        wallpaperSample: WallpaperBackdropSample?,
+        previousIsLight: Boolean?,
+    ): CacheKey {
+        if (normalizedSettings.sceneMode != SceneMode.AUTO) {
+            val fixedScene = when (normalizedSettings.sceneMode) {
+                SceneMode.DAWN -> TimeScene.DAWN
+                SceneMode.MORNING -> TimeScene.MORNING
+                SceneMode.DAY -> TimeScene.DAY
+                SceneMode.EVENING -> TimeScene.EVENING
+                SceneMode.NIGHT -> TimeScene.NIGHT
+                SceneMode.AUTO -> TimeScene.DAY
+            }
+            return CacheKey(
+                steadyScene = fixedScene,
+                boundaryMinute = null,
+                settings = normalizedSettings,
+                wallpaperSample = wallpaperSample,
+                previousIsLight = null,
+            )
+        }
+        val inBoundary = BOUNDARIES.any { boundary ->
+            signedMinuteDelta(normalizedMinute, boundary.boundaryMinute) in -TRANSITION_HALF_WINDOW..TRANSITION_HALF_WINDOW
+        }
+        return if (inBoundary) {
+            CacheKey(
+                steadyScene = null,
+                boundaryMinute = normalizedMinute,
+                settings = normalizedSettings,
+                wallpaperSample = wallpaperSample,
+                previousIsLight = previousIsLight,
+            )
+        } else {
+            CacheKey(
+                steadyScene = sceneForMinute(normalizedMinute),
+                boundaryMinute = null,
+                settings = normalizedSettings,
+                wallpaperSample = wallpaperSample,
+                previousIsLight = null,
+            )
+        }
+    }
+
+    private fun resolveLightSpectrum(
+        mode: LightColorMode,
+        fromScene: TimeScene,
+        toScene: TimeScene,
+        blendFraction: Float,
+    ): List<Int> {
+        return when (mode) {
+            LightColorMode.TIME_SCENE -> {
+                val fromPalette = SCENE_SPECTRA.getValue(fromScene)
+                val toPalette = SCENE_SPECTRA.getValue(toScene)
+                if (fromScene == toScene || blendFraction <= 0.001f) {
+                    fromPalette
+                } else {
+                    fromPalette.indices.map { idx ->
+                        OklabColor.lerpOklab(fromPalette[idx], toPalette[idx], blendFraction)
+                    }
+                }
+            }
+            LightColorMode.FIXED_PRISM -> HORIZON_RIBBON_COLORS_ARGB
+            LightColorMode.FIXED_MORNING -> SCENE_SPECTRA.getValue(TimeScene.MORNING)
+            LightColorMode.FIXED_SEA -> FIXED_SEA_SPECTRUM
+            LightColorMode.FIXED_EVENING -> SCENE_SPECTRA.getValue(TimeScene.EVENING)
+            LightColorMode.FIXED_NIGHT -> SCENE_SPECTRA.getValue(TimeScene.NIGHT)
+        }
+    }
+
+    private fun solveSafeClockGlowCap(
+        candidateBaseBackgrounds: List<Int>,
+        scrimArgb: Int,
+        clockInkArgb: Int,
+        secondaryInkArgb: Int,
+        hintInkArgb: Int,
+        clockGlowArgb: Int,
+        orbCandidatesArgb: List<Int>,
+        requestedClockGlowAlpha: Float,
+        requestedOrbClockAlpha: Float,
+    ): Pair<Float, Float> {
+        fun fitsAtMaxScrim(scaleFactor: Float): Boolean {
+            val cg = requestedClockGlowAlpha * scaleFactor
+            val oa = requestedOrbClockAlpha * scaleFactor
+            for (bg in candidateBaseBackgrounds) {
+                for (orb in orbCandidatesArgb) {
+                    val clockBackdrop = WcagContrast.compositeStack(
+                        baseBackgroundArgb = bg,
+                        scrimArgb = scrimArgb,
+                        scrimAlpha = ContrastGuard.MAX_SCRIM_ALPHA,
+                        clockGlowArgb = clockGlowArgb,
+                        clockGlowAlpha = cg,
+                        orbArgb = orb,
+                        orbAlpha = oa,
+                    )
+                    if (WcagContrast.contrastRatio(clockInkArgb, clockBackdrop) < ContrastGuard.MIN_CLOCK_CONTRAST) {
+                        return false
+                    }
+                    val textBackdrop = WcagContrast.compositeStack(
+                        baseBackgroundArgb = bg,
+                        scrimArgb = scrimArgb,
+                        scrimAlpha = ContrastGuard.MAX_SCRIM_ALPHA,
+                        clockGlowArgb = 0,
+                        clockGlowAlpha = 0f,
+                        orbArgb = orb,
+                        orbAlpha = oa,
+                    )
+                    if (WcagContrast.contrastRatio(secondaryInkArgb, textBackdrop) < ContrastGuard.MIN_SECONDARY_CONTRAST ||
+                        WcagContrast.contrastRatio(hintInkArgb, textBackdrop) < ContrastGuard.MIN_SECONDARY_CONTRAST
+                    ) {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+        if (fitsAtMaxScrim(1f)) return requestedClockGlowAlpha to requestedOrbClockAlpha
+        var low = 0f
+        var high = 1f
+        repeat(12) {
+            val mid = (low + high) * 0.5f
+            if (fitsAtMaxScrim(mid)) low = mid else high = mid
+        }
+        return (requestedClockGlowAlpha * low) to (requestedOrbClockAlpha * low)
     }
 
     private fun resolveSchedule(
@@ -452,7 +727,7 @@ object ScenePaletteResolver {
     ): Float {
         if (motion == LightMotion.OFF) return 0f
         return when (intensity) {
-            LightIntensity.WEAK -> 0.65f * spec.orbClockMediumAlpha
+            LightIntensity.WEAK -> 0.36f * spec.orbClockMediumAlpha
             LightIntensity.MEDIUM -> spec.orbClockMediumAlpha
             LightIntensity.STRONG -> spec.orbClockStrongAlpha
         }
@@ -463,7 +738,7 @@ object ScenePaletteResolver {
         intensity: LightIntensity,
     ): Float {
         return when (intensity) {
-            LightIntensity.WEAK -> 0.65f * spec.clockGlowMediumAlpha
+            LightIntensity.WEAK -> 0.36f * spec.clockGlowMediumAlpha
             LightIntensity.MEDIUM -> spec.clockGlowMediumAlpha
             LightIntensity.STRONG -> spec.clockGlowStrongAlpha
         }

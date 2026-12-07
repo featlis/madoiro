@@ -149,7 +149,8 @@ class MainActivity : ComponentActivity() {
             }
             refreshTime()
             if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED ||
-                intent?.action == Intent.ACTION_SCREEN_ON
+                intent?.action == Intent.ACTION_SCREEN_ON ||
+                intent?.action == Intent.ACTION_SCREEN_OFF
             ) {
                 motionRefreshKey++
             }
@@ -523,6 +524,18 @@ class MainActivity : ComponentActivity() {
                 onSelectOrientationLock = { mode ->
                     scope.launch { settingsStore.setOrientationLock(mode) }
                 },
+                onSelectLightColorMode = { mode ->
+                    scope.launch { settingsStore.setLightColorMode(mode) }
+                },
+                onSelectAmbientClockEmphasis = { enabled ->
+                    scope.launch { settingsStore.setAmbientClockEmphasis(enabled) }
+                },
+                onSelectWallpaperBrightness = { brightness ->
+                    scope.launch { settingsStore.setWallpaperBrightness(brightness) }
+                },
+                onSelectWallpaperOverlayOpacity = { opacity ->
+                    scope.launch { settingsStore.setWallpaperOverlayOpacity(opacity) }
+                },
                 onRequestDefaultHome = ::requestDefaultHome,
                 onOpenHomeSettings = ::openHomeSettings,
                 onRefreshProbe = ::refreshProbeAsync,
@@ -788,6 +801,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_DATE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(
