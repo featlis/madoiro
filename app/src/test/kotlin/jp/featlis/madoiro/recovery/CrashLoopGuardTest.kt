@@ -154,4 +154,32 @@ class CrashLoopGuardTest {
         now += 1_000L
         assertFalse(policy.recordLaunchAndShouldEnterSafeMode())
     }
+
+    @Test
+    fun `clock rollback resets future crash timestamps instead of falsely triggering safe mode`() {
+        var now = 50_000L
+        val policy = CrashLoopPolicy(InMemoryCrashStateStore()) { now }
+
+        assertFalse(policy.recordLaunchAndShouldEnterSafeMode())
+        assertFalse(policy.recordCrash(now))
+        now += 1_000L
+        assertFalse(policy.recordLaunchAndShouldEnterSafeMode())
+        assertFalse(policy.recordCrash(now))
+
+        // Simulated reboot / clock rollback
+        now = 1_000L
+        assertFalse(policy.recordLaunchAndShouldEnterSafeMode())
+        assertFalse(policy.recordCrash(now))
+        assertFalse(policy.recordLaunchAndShouldEnterSafeMode())
+    }
+
+    @Test
+    fun `truncateUtf8ToMaxBytes caps crash log at 32KB without breaking multi-byte UTF-8 sequences`() {
+        val hugeJapaneseLog = "あ".repeat(15_000) // ~45 KB > 32 KB
+        val truncated = CrashLoopGuard.truncateUtf8ToMaxBytes(hugeJapaneseLog, CrashLoopGuard.MAX_LOG_BYTES)
+        assertTrue("Expected <= 32768 bytes, was ${truncated.size}", truncated.size <= CrashLoopGuard.MAX_LOG_BYTES)
+        val decoded = String(truncated, Charsets.UTF_8)
+        assertFalse("Expected valid UTF-8 without replacement chars", decoded.contains('\uFFFD'))
+        assertTrue(decoded.isNotEmpty())
+    }
 }

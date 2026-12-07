@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -72,9 +75,16 @@ fun FavoritesPickerSheet(
 ) {
     val effectiveLimit = maxFavorites.coerceIn(1, AppStateRepository.HARD_MAX_FAVORITES)
     val visibleApps = remember(apps) { apps.filter { !it.isHidden } }
-    val selectedKeys = remember(initialSelectedKeys, effectiveLimit) {
+    val selectedKeys = remember(effectiveLimit) {
         mutableStateListOf<AppKey>().apply {
             addAll(initialSelectedKeys.distinct().take(effectiveLimit))
+        }
+    }
+    LaunchedEffect(initialSelectedKeys, effectiveLimit) {
+        val next = initialSelectedKeys.distinct().take(effectiveLimit)
+        if (selectedKeys.toList() != next) {
+            selectedKeys.clear()
+            selectedKeys.addAll(next)
         }
     }
     var limitNoticeVisible by remember { mutableStateOf(false) }
@@ -84,8 +94,6 @@ fun FavoritesPickerSheet(
     val secondaryInk = Color(palette.secondaryInkArgb)
     val accent = Color(palette.accentArgb)
     val onAccent = Color(palette.onAccentArgb)
-    val scrimInteraction = remember { MutableInteractionSource() }
-    val sheetBgInteraction = remember { MutableInteractionSource() }
     val dragOffsetY = remember { Animatable(0f) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -99,11 +107,9 @@ fun FavoritesPickerSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(
-                    interactionSource = scrimInteraction,
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismiss() }
+                },
         )
 
         Box(
@@ -127,11 +133,9 @@ fun FavoritesPickerSheet(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clickable(
-                        interactionSource = sheetBgInteraction,
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .pointerInput(Unit) {
+                        detectTapGestures {}
+                    },
             )
 
             CompositionLocalProvider(LocalContentColor provides bodyInk) {

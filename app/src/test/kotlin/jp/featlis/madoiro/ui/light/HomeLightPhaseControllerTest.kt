@@ -76,19 +76,6 @@ class HomeLightPhaseControllerTest {
     }
 
     @Test
-    fun `quantizePhase wraps to unit range and increases monotonically per cycle`() {
-        var previous = -1f
-        for (i in 0 until 30) {
-            val raw = i.toFloat() / 30f + 0.001f
-            val q = quantizePhase(raw, steps = 30)
-            assertTrue("Expected $q in 0..1", q in 0f..1f)
-            assertTrue("Expected $q >= $previous", q >= previous)
-            previous = q
-        }
-        assertEquals(0.95f, quantizePhase(-0.01f, steps = 20), 0.0001f)
-    }
-
-    @Test
     fun `rememberHomeLightPhases returns static finite phases when inactive`() {
         var captured: HomeLightPhases? = null
         composeRule.setContent {

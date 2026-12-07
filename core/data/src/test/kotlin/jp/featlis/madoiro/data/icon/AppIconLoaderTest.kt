@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class AppIconLoaderTest {
 
-    private class QuadrantColorDrawable : Drawable() {
+    private open class QuadrantColorDrawable : Drawable() {
         private val paint = Paint()
 
         private fun buildQuadrantBitmap(width: Int, height: Int): android.graphics.Bitmap {
@@ -103,15 +103,23 @@ class AppIconLoaderTest {
     }
 
     @Test
-    fun `icon loader clamps oversized sizePx to MAX_ICON_SIZE_PX 144`() {
-        assertEquals(144, AppIconLoader.MAX_ICON_SIZE_PX)
+    fun `icon loader clamps oversized sizePx to MAX_ICON_SIZE_PX 192 and invokes mutate`() {
+        assertEquals(192, AppIconLoader.MAX_ICON_SIZE_PX)
+        var mutateCalled = false
+        val spyDrawable = object : QuadrantColorDrawable() {
+            override fun mutate(): Drawable {
+                mutateCalled = true
+                return this
+            }
+        }
         val bitmap = AppIconLoader.renderDrawableToBitmap(
-            drawable = QuadrantColorDrawable(),
+            drawable = spyDrawable,
             sizePx = 256,
             isMonochrome = false,
             resolvedTintArgb = 0,
         )
-        assertEquals(144, bitmap.width)
-        assertEquals(144, bitmap.height)
+        assertTrue("Expected drawable.mutate() to be called", mutateCalled)
+        assertEquals(192, bitmap.width)
+        assertEquals(192, bitmap.height)
     }
 }

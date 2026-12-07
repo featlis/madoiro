@@ -115,12 +115,14 @@ fun AlphabetIndexBar(
                 .testTag("alphabet_index_bar")
                 .systemGestureExclusion { coords ->
                     val h = coords.size.height.toFloat()
+                    val w = coords.size.width.toFloat()
+                    val railWidth = with(density) { 24.dp.toPx() }.coerceAtMost(w)
                     val band = exclusionBandHeightPx.coerceAtMost(h)
                     val top = ((h - band) / 2f).coerceAtLeast(0f)
                     Rect(
-                        left = 0f,
+                        left = (w - railWidth).coerceAtLeast(0f),
                         top = top,
-                        right = coords.size.width.toFloat(),
+                        right = w,
                         bottom = top + band,
                     )
                 }
@@ -132,8 +134,9 @@ fun AlphabetIndexBar(
                         var scrubbing = false
                         var lastBucket: String? = null
 
-                        fun bucketAtY(y: Float): String {
+                        fun bucketAtY(y: Float): String? {
                             val currentBuckets = latestBuckets
+                            if (currentBuckets.isEmpty()) return null
                             val heightPx = size.height.coerceAtLeast(1)
                             val fraction = (y / heightPx.toFloat()).coerceIn(0f, 0.9999f)
                             val idx = (fraction * currentBuckets.size).toInt()
@@ -156,8 +159,10 @@ fun AlphabetIndexBar(
                                     } else if (!decided) {
                                         change.consume()
                                         val tappedBucket = bucketAtY(change.position.y)
-                                        haptics?.indexCommit()
-                                        latestOnSelectBucket(tappedBucket)
+                                        if (tappedBucket != null) {
+                                            haptics?.indexCommit()
+                                            latestOnSelectBucket(tappedBucket)
+                                        }
                                     }
                                     break
                                 }
@@ -178,7 +183,7 @@ fun AlphabetIndexBar(
                                 if (scrubbing) {
                                     change.consume()
                                     val bucket = bucketAtY(change.position.y)
-                                    if (bucket != lastBucket) {
+                                    if (bucket != null && bucket != lastBucket) {
                                         lastBucket = bucket
                                         scrubbedBucket = bucket
                                         haptics?.indexTick()
@@ -205,6 +210,13 @@ fun AlphabetIndexBar(
                     }
                 }
             }
+            val highlightedDisplayBucket = remember(scrubbedBucket, activeBuckets, displayedBuckets) {
+                val active = scrubbedBucket ?: return@remember null
+                if (active in displayedBuckets) return@remember active
+                val activeIdx = activeBuckets.indexOf(active)
+                if (activeIdx < 0) return@remember null
+                displayedBuckets.lastOrNull { activeBuckets.indexOf(it) <= activeIdx } ?: displayedBuckets.firstOrNull()
+            }
 
             Column(
                 modifier = Modifier
@@ -214,7 +226,7 @@ fun AlphabetIndexBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 displayedBuckets.forEach { bucket ->
-                    val isSelected = bucket == scrubbedBucket
+                    val isSelected = bucket == highlightedDisplayBucket
                     Text(
                         text = bucket,
                         fontSize = 11.sp,

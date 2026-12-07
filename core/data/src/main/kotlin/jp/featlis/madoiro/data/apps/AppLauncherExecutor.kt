@@ -23,8 +23,15 @@ object AppLauncherExecutor {
     ): Boolean {
         val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
         val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
-        val targetUser = userManager?.getUserForSerialNumber(appKey.userSerialNumber)
-            ?: Process.myUserHandle()
+        val personalUser = Process.myUserHandle()
+        val personalSerial = userManager?.getSerialNumberForUser(personalUser) ?: 0L
+        val resolvedUser = userManager?.getUserForSerialNumber(appKey.userSerialNumber)
+        // Personal-profile-only: never launch or fall back via PackageManager for foreign profiles.
+        val targetUser = when {
+            resolvedUser != null && resolvedUser == personalUser -> resolvedUser
+            resolvedUser == null && appKey.userSerialNumber == personalSerial -> personalUser
+            else -> return false
+        }
         val component = ComponentName(appKey.packageName, appKey.className)
 
         if (launcherApps != null) {
@@ -32,10 +39,11 @@ object AppLauncherExecutor {
                 launcherApps.startMainActivity(component, targetUser, sourceBounds, activityOptions)
                 return true
             } catch (_: Exception) {
-                // Fall back to PackageManager launch intent below.
+                // Fall back to PackageManager launch intent below for personal profile.
             }
         }
 
+        if (appKey.userSerialNumber != personalSerial) return false
         val launchIntent = context.packageManager.getLaunchIntentForPackage(appKey.packageName)
             ?: return false
         return try {

@@ -20,31 +20,31 @@ class AppIconLoader(
     private val launcherApps = appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
     private val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
 
-    fun loadIconBitmap(key: IconCacheKey): Bitmap? {
+    fun loadIconBitmap(key: IconCacheKey): Bitmap? = runCatching {
         val densityDpi = appContext.resources.displayMetrics.densityDpi
-        val targetSizePx = (44f * appContext.resources.displayMetrics.density)
+        val targetSizePx = (48f * appContext.resources.displayMetrics.density)
             .roundToInt()
             .coerceIn(44, MAX_ICON_SIZE_PX)
         val userHandle = userManager?.getUserForSerialNumber(key.userSerialNumber) ?: Process.myUserHandle()
         val activities = launcherApps?.getActivityList(key.packageName, userHandle).orEmpty()
         val activityInfo = activities.firstOrNull { it.componentName.className == key.className }
             ?: activities.firstOrNull()
-            ?: return null
+            ?: return@runCatching null
 
         val rawDrawable = runCatching { activityInfo.getBadgedIcon(densityDpi) }.getOrNull()
             ?: runCatching { activityInfo.getIcon(densityDpi) }.getOrNull()
-            ?: return null
+            ?: return@runCatching null
 
-        return renderDrawableToBitmap(
+        renderDrawableToBitmap(
             drawable = rawDrawable,
             sizePx = targetSizePx,
             isMonochrome = key.isMonochrome,
             resolvedTintArgb = key.resolvedTintArgb,
         )
-    }
+    }.getOrNull()
 
     companion object {
-        const val MAX_ICON_SIZE_PX = 144
+        const val MAX_ICON_SIZE_PX = 192
         const val MONOCHROME_LIGHT_TINT_ARGB = 0xFF141414.toInt()
         const val MONOCHROME_DARK_TINT_ARGB = 0xFFF5F5F5.toInt()
 
@@ -61,17 +61,18 @@ class AppIconLoader(
             val clampedSize = sizePx.coerceIn(1, MAX_ICON_SIZE_PX)
             val bitmap = Bitmap.createBitmap(clampedSize, clampedSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
+            val workingDrawable = drawable.mutate()
 
             if (!isMonochrome) {
-                drawable.setBounds(0, 0, clampedSize, clampedSize)
-                drawable.draw(canvas)
+                workingDrawable.setBounds(0, 0, clampedSize, clampedSize)
+                workingDrawable.draw(canvas)
                 return bitmap
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                drawable is AdaptiveIconDrawable
+                workingDrawable is AdaptiveIconDrawable
             ) {
-                val mono = drawable.monochrome
+                val mono = workingDrawable.monochrome
                 if (mono != null) {
                     val mutated = mono.mutate()
                     val inset = -(clampedSize * 0.18f).roundToInt()
@@ -85,8 +86,8 @@ class AppIconLoader(
             // Fallback for API 26-32 or AdaptiveIconDrawable without a monochrome layer:
             // draw once into the target bitmap and convert in-place to pure neutral high-contrast grayscale
             // (zero second Bitmap allocation, guaranteed R == G == B, white stays 255, black stays 0).
-            drawable.setBounds(0, 0, clampedSize, clampedSize)
-            drawable.draw(canvas)
+            workingDrawable.setBounds(0, 0, clampedSize, clampedSize)
+            workingDrawable.draw(canvas)
             applyNeutralMonochromeInPlace(bitmap)
             return bitmap
         }

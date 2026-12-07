@@ -2,9 +2,11 @@ package jp.featlis.madoiro.data.icon
 
 import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -181,5 +183,82 @@ class AppIconCacheTest {
         assertNull(cache.getIfCached(colorKey))
         assertNull(cache.getIfCached(oldTintKey))
         assertNotNull(cache.getIfCached(activeTintKey))
+    }
+
+    @Test
+    fun `cancelling one caller does not abort shared in-flight load for other waiters`() = runBlocking {
+        val cache = AppIconCache(maxSizeKb = 128, loadDispatcher = Dispatchers.Default)
+        val targetKey = key("com.shared")
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Bitmap?>()
+
+        val waiter1 = launch {
+            cache.getOrLoad(targetKey) {
+                started.complete(Unit)
+                gate.await()
+            }
+        }
+        started.await()
+        val waiter2 = async {
+            cache.getOrLoad(targetKey) { testBitmap(32, 32) }
+        }
+        waiter1.cancel()
+        val expected = testBitmap(64, 64)
+        gate.complete(expected)
+
+        val actual = waiter2.await()
+        assertEquals(expected, actual)
+    }
+
+    @Test
+    fun `stale load invalidated before completion is never inserted into LRU cache`() = runBlocking {
+        val cache = AppIconCache(maxSizeKb = 128, loadDispatcher = Dispatchers.Default)
+        val targetKey = key("com.stale")
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Bitmap?>()
+
+        val waiter = async {
+            cache.getOrLoad(targetKey) {
+                started.complete(Unit)
+                release.await()
+            }
+        }
+        started.await()
+        cache.invalidatePackage("com.stale")
+        release.complete(testBitmap())
+        waiter.await()
+
+        assertNull(cache.getIfCached(targetKey))
+    }
+
+    @Test
+    fun `negative cache suppresses failed retries within 30s and retries after expiry or invalidation`() = runBlocking {
+        var now = 1_000L
+        val calls = AtomicInteger(0)
+        val cache = AppIconCache(
+            maxSizeKb = 128,
+            loadDispatcher = Dispatchers.Unconfined,
+            nowMs = { now },
+        )
+        val targetKey = key("com.missing")
+
+        assertNull(cache.getOrLoad(targetKey) { calls.incrementAndGet(); null })
+        assertEquals(1, calls.get())
+
+        now += 10_000L
+        assertNull(cache.getOrLoad(targetKey) { calls.incrementAndGet(); testBitmap() })
+        assertEquals(1, calls.get())
+
+        now += AppIconCache.DEFAULT_NEGATIVE_CACHE_TTL_MS
+        val recovered = cache.getOrLoad(targetKey) { calls.incrementAndGet(); testBitmap() }
+        assertNotNull(recovered)
+        assertEquals(2, calls.get())
+
+        val secondMissing = key("com.missing2")
+        assertNull(cache.getOrLoad(secondMissing) { calls.incrementAndGet(); null })
+        assertEquals(3, calls.get())
+        cache.invalidatePackage("com.missing2")
+        assertNotNull(cache.getOrLoad(secondMissing) { calls.incrementAndGet(); testBitmap() })
+        assertEquals(4, calls.get())
     }
 }

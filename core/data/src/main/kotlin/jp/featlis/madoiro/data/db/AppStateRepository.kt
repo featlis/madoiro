@@ -124,9 +124,10 @@ class AppStateRepository(
         key: AppKey,
         restoreFavoriteOrderIndex: Int? = null,
         maxFavorites: Int = HARD_MAX_FAVORITES,
-    ) {
+    ): Boolean {
         val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
-        database.withTransaction {
+        return database.withTransaction {
+            val wasHidden = dao.getHiddenAppsSnapshot().any { it.toAppKey() == key }
             dao.deleteHidden(key.packageName, key.className, key.userSerialNumber)
             if (restoreFavoriteOrderIndex != null) {
                 val current = dao.getFavoritesSnapshot().map { it.toAppKey() }.toMutableList()
@@ -136,6 +137,7 @@ class AppStateRepository(
                     dao.replaceFavoritesOrder(current)
                 }
             }
+            wasHidden
         }
     }
 

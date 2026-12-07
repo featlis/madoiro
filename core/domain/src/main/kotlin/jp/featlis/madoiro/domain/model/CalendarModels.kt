@@ -7,7 +7,11 @@ data class CalendarEventItem(
     val endMillis: Long,
     val isAllDay: Boolean,
     val location: String? = null,
-)
+) {
+    init {
+        require(endMillis >= startMillis) { "endMillis ($endMillis) must be >= startMillis ($startMillis)" }
+    }
+}
 
 sealed interface CalendarReadResult {
     data object PermissionDenied : CalendarReadResult

@@ -14,4 +14,10 @@ data class NextStepInfo(
     val compactHeadline: String,
     val sunDotFraction: Float,
     val minutesUntil: Int?,
-)
+) {
+    init {
+        require(sunDotFraction.isFinite() && sunDotFraction in 0f..1f) {
+            "sunDotFraction must be finite in 0..1"
+        }
+    }
+}

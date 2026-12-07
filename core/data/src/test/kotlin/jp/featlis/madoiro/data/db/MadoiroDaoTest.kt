@@ -158,7 +158,9 @@ class MadoiroDaoTest {
         assertEquals(listOf("com.example.app2"), repository.hiddenApps.first().map { it.packageName })
 
         // Undo restores hidden status and favorite slot
-        repository.unhideApp(appKey(2), restoreFavoriteOrderIndex = hideResult.previousOrderIndex)
+        val restored = repository.unhideApp(appKey(2), restoreFavoriteOrderIndex = hideResult.previousOrderIndex)
+        assertTrue(restored)
+        assertFalse(repository.unhideApp(appKey(2)))
         val favsAfterUndo = repository.favorites.first()
         assertEquals(
             listOf("com.example.app1", "com.example.app2", "com.example.app3"),

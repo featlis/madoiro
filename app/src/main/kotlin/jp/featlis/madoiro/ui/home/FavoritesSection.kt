@@ -377,12 +377,15 @@ private fun FavoriteAppRow(
             .heightIn(min = 48.dp)
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInRoot()
-                rowBounds = Rect(
+                val nextRect = Rect(
                     b.left.roundToInt(),
                     b.top.roundToInt(),
                     b.right.roundToInt(),
                     b.bottom.roundToInt(),
                 )
+                if (nextRect != rowBounds) {
+                    rowBounds = nextRect
+                }
             }
             .coloredGlowShadow(
                 glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.16f),

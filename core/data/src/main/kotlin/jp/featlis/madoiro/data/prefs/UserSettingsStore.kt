@@ -275,13 +275,23 @@ class UserSettingsStore(
         dataStore.edit { prefs -> prefs[KEY_FIXED_CITY_ID] = cityId }
     }
 
-    suspend fun setCustomCity(name: String, latitude: Double, longitude: Double) {
+    suspend fun setCustomCity(name: String, latitude: Double, longitude: Double): Boolean {
+        val trimmed = name.trim()
+        if (trimmed.isBlank() ||
+            !latitude.isFinite() ||
+            latitude !in -90.0..90.0 ||
+            !longitude.isFinite() ||
+            longitude !in -180.0..180.0
+        ) {
+            return false
+        }
         dataStore.edit { prefs ->
             prefs[KEY_FIXED_CITY_ID] = ContextSettings.CUSTOM_CITY_ID
-            prefs[KEY_CUSTOM_CITY_NAME] = name
+            prefs[KEY_CUSTOM_CITY_NAME] = trimmed
             prefs[KEY_CUSTOM_LATITUDE] = latitude
             prefs[KEY_CUSTOM_LONGITUDE] = longitude
         }
+        return true
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, fallback: T): T {

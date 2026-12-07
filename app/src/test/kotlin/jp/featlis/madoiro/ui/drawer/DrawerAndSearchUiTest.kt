@@ -22,11 +22,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
@@ -806,5 +808,83 @@ class DrawerAndSearchUiTest {
         composeRule.onNodeWithTag("search_input").performTextInput("ch")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_bar_animated").assertExists()
+    }
+
+    @Test
+    fun `search IME action launches top match with non-null bounds and closes search`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        var launchedApp: AppEntry? = null
+        var launchedBounds: android.graphics.Rect? = null
+        var closed = false
+
+        composeRule.setContent {
+            SearchOverlay(
+                apps = sampleCorpus(),
+                palette = palette,
+                monochromeIcons = false,
+                iconCache = null,
+                iconLoader = null,
+                animationsEnabled = false,
+                allowInfiniteAnimations = false,
+                isLoadingApps = false,
+                onClose = { closed = true },
+                onLaunchApp = { app, bounds ->
+                    launchedApp = app
+                    launchedBounds = bounds
+                },
+                onLongPressApp = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("search_input").performTextInput("ch")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_input").performImeAction()
+        composeRule.waitForIdle()
+
+        assertEquals("Chrome", launchedApp?.label)
+        assertTrue("Expected non-empty bounds on IME launch", launchedBounds != null && launchedBounds!!.width() > 0)
+        assertTrue(closed)
+    }
+
+    @Test
+    fun `drawer pull-to-close reports progress and triggers close past threshold`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val reportedProgress = mutableListOf<Float>()
+        var closed = false
+
+        composeRule.setContent {
+            DrawerOverlay(
+                apps = sampleCorpus(),
+                palette = palette,
+                viewMode = DrawerViewMode.LIST,
+                filter = AppFilter.ALL,
+                monochromeIcons = false,
+                iconCache = null,
+                iconLoader = null,
+                haptics = null,
+                animationsEnabled = false,
+                isTouchExplorationEnabled = false,
+                initialBucket = null,
+                onClose = { closed = true },
+                onOpenSearch = {},
+                onOpenSettings = {},
+                onChangeViewMode = {},
+                onChangeFilter = {},
+                onLaunchApp = { _, _ -> },
+                onLongPressApp = {},
+                onPullCloseProgress = { reportedProgress += it },
+            )
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_list").performTouchInput {
+            swipeDown(startY = centerY * 0.4f, endY = bottom * 0.95f)
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("Expected positive pull progress", reportedProgress.any { it > 0f })
+        assertTrue("Expected drawer close on threshold pull", closed)
     }
 }

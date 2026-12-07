@@ -1,12 +1,23 @@
 package jp.featlis.madoiro.ui.light
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.database.ContentObserver
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 
 @Immutable
@@ -65,7 +76,59 @@ fun rememberMotionEnvironment(
     refreshKey: Int = 0,
 ): MotionEnvironment {
     val context = LocalContext.current
-    return remember(context, isHomeResumed, refreshKey) {
+    var envRevision by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(context) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val bump = { envRevision++ }
+
+        val powerReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                bump()
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(powerReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                context.registerReceiver(powerReceiver, filter)
+            }
+        }
+
+        val scaleUri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+        val scaleObserver = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                bump()
+            }
+        }
+        runCatching {
+            context.contentResolver.registerContentObserver(scaleUri, false, scaleObserver)
+        }
+
+        val a11yManager = runCatching {
+            context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        }.getOrNull()
+        val a11yListener = AccessibilityManager.TouchExplorationStateChangeListener {
+            bump()
+        }
+        runCatching {
+            a11yManager?.addTouchExplorationStateChangeListener(a11yListener)
+        }
+
+        onDispose {
+            runCatching { context.unregisterReceiver(powerReceiver) }
+            runCatching { context.contentResolver.unregisterContentObserver(scaleObserver) }
+            runCatching { a11yManager?.removeTouchExplorationStateChangeListener(a11yListener) }
+        }
+    }
+
+    return remember(context, isHomeResumed, refreshKey, envRevision) {
         readMotionEnvironment(context, isHomeResumed)
     }
 }

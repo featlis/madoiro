@@ -16,7 +16,13 @@ data class FixedCityPreset(
     val nameJa: String,
     val latitude: Double,
     val longitude: Double,
-)
+) {
+    init {
+        require(nameJa.isNotBlank()) { "City name must not be blank" }
+        require(latitude.isFinite() && latitude in -90.0..90.0) { "latitude must be in -90..90" }
+        require(longitude.isFinite() && longitude in -180.0..180.0) { "longitude must be in -180..180" }
+    }
+}
 
 object FixedCityPresets {
     const val DEFAULT_ID = "tokyo"

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,12 +42,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -123,6 +128,8 @@ fun DrawerOverlay(
     externalScrubBucket: String? = null,
     externalScrubRevision: Int = 0,
     showBackdrop: Boolean = true,
+    onPullCloseProgress: (Float) -> Unit = {},
+    onPullCloseEnd: (Boolean) -> Unit = {},
 ) {
     val filteredApps = remember(apps, filter) {
         val visible = apps.filter { !it.isHidden }
@@ -176,6 +183,8 @@ fun DrawerOverlay(
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    var lastViewMode by remember { mutableStateOf(viewMode) }
+    var lastHandledInitialBucket by remember { mutableStateOf<String?>(null) }
 
     fun scrollToBucket(bucket: String) {
         val targetIndex = bucketIndexMap[bucket] ?: return
@@ -196,16 +205,39 @@ fun DrawerOverlay(
         }
     }
 
-    LaunchedEffect(initialBucket, viewMode, bucketIndexMap) {
-        if (initialBucket != null && filter == AppFilter.ALL) {
+    LaunchedEffect(viewMode) {
+        if (lastViewMode != viewMode) {
+            val anchorIndex = if (lastViewMode == DrawerViewMode.LIST) {
+                listState.firstVisibleItemIndex
+            } else {
+                gridState.firstVisibleItemIndex
+            }
+            lastViewMode = viewMode
+            val clamped = anchorIndex.coerceIn(0, (drawerItems.size - 1).coerceAtLeast(0))
+            if (viewMode == DrawerViewMode.LIST) {
+                listState.scrollToItem(clamped)
+            } else {
+                gridState.scrollToItem(clamped)
+            }
+        }
+    }
+
+    LaunchedEffect(initialBucket, bucketIndexMap) {
+        if (initialBucket != null &&
+            initialBucket != lastHandledInitialBucket &&
+            filter == AppFilter.ALL
+        ) {
             val targetIndex = bucketIndexMap[initialBucket]
             if (targetIndex != null) {
+                lastHandledInitialBucket = initialBucket
                 if (viewMode == DrawerViewMode.LIST) {
                     listState.scrollToItem(targetIndex)
                 } else {
                     gridState.scrollToItem(targetIndex)
                 }
             }
+        } else if (initialBucket == null) {
+            lastHandledInitialBucket = null
         }
     }
 
@@ -226,9 +258,32 @@ fun DrawerOverlay(
     val density = LocalDensity.current
     val closeThresholdPx = with(density) { 72.dp.toPx() }
     var overscrollPullPx by remember { mutableFloatStateOf(0f) }
+    val latestOnClose by rememberUpdatedState(onClose)
+    val latestOnPullCloseProgress by rememberUpdatedState(onPullCloseProgress)
+    val latestOnPullCloseEnd by rememberUpdatedState(onPullCloseEnd)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (overscrollPullPx > 0f) {
+                overscrollPullPx = 0f
+                latestOnPullCloseProgress(0f)
+                latestOnPullCloseEnd(false)
+            }
+        }
+    }
 
     val pullToCloseConnection = remember(viewMode, closeThresholdPx) {
         object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && overscrollPullPx > 0f && available.y < 0f) {
+                    val consumedY = available.y.coerceAtLeast(-overscrollPullPx)
+                    overscrollPullPx = (overscrollPullPx + consumedY).coerceAtLeast(0f)
+                    latestOnPullCloseProgress((overscrollPullPx / closeThresholdPx).coerceIn(0f, 1f))
+                    return Offset(0f, consumedY)
+                }
+                return Offset.Zero
+            }
+
             override fun onPostScroll(
                 consumed: Offset,
                 available: Offset,
@@ -241,20 +296,43 @@ fun DrawerOverlay(
                         gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
                     }
                     if (atTop) {
-                        overscrollPullPx += available.y
+                        overscrollPullPx = (overscrollPullPx + available.y).coerceAtMost(closeThresholdPx * 1.25f)
+                        val progress = (overscrollPullPx / closeThresholdPx).coerceIn(0f, 1f)
+                        latestOnPullCloseProgress(progress)
                         if (overscrollPullPx >= closeThresholdPx) {
                             overscrollPullPx = 0f
-                            onClose()
+                            latestOnPullCloseEnd(true)
+                            latestOnClose()
                         }
+                        return Offset(0f, available.y)
                     }
-                } else if (consumed.y < 0f) {
+                } else if (consumed.y < 0f && overscrollPullPx > 0f) {
                     overscrollPullPx = 0f
+                    latestOnPullCloseProgress(0f)
                 }
                 return Offset.Zero
             }
 
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (overscrollPullPx > 0f) {
+                    val shouldClose = overscrollPullPx >= closeThresholdPx
+                    overscrollPullPx = 0f
+                    latestOnPullCloseProgress(0f)
+                    latestOnPullCloseEnd(shouldClose)
+                    if (shouldClose) {
+                        latestOnClose()
+                        return available
+                    }
+                }
+                return Velocity.Zero
+            }
+
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                overscrollPullPx = 0f
+                if (overscrollPullPx > 0f) {
+                    overscrollPullPx = 0f
+                    latestOnPullCloseProgress(0f)
+                    latestOnPullCloseEnd(false)
+                }
                 return Velocity.Zero
             }
         }
@@ -264,7 +342,6 @@ fun DrawerOverlay(
     val secondaryInk = Color(palette.secondaryInkArgb)
     val accent = Color(palette.accentArgb)
     val cardColor = Color(palette.cardSurfaceArgb).copy(alpha = palette.cardAlpha)
-    val backdropInteraction = remember { MutableInteractionSource() }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -282,11 +359,9 @@ fun DrawerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.36f else 0.50f))
-                .clickable(
-                    interactionSource = backdropInteraction,
-                    indication = null,
-                    onClick = {},
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures {}
+                },
         )
 
         Column(
@@ -610,12 +685,15 @@ private fun DrawerListAppRow(
             .heightIn(min = 48.dp)
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInRoot()
-                rowBounds = Rect(
+                val next = Rect(
                     b.left.roundToInt(),
                     b.top.roundToInt(),
                     b.right.roundToInt(),
                     b.bottom.roundToInt(),
                 )
+                if (next != rowBounds) {
+                    rowBounds = next
+                }
             }
             .clip(shape)
             .background(cardColor)
@@ -682,12 +760,15 @@ private fun DrawerGridAppCell(
             .heightIn(min = 48.dp)
             .onGloballyPositioned { coords ->
                 val b = coords.boundsInRoot()
-                cellBounds = Rect(
+                val next = Rect(
                     b.left.roundToInt(),
                     b.top.roundToInt(),
                     b.right.roundToInt(),
                     b.bottom.roundToInt(),
                 )
+                if (next != cellBounds) {
+                    cellBounds = next
+                }
             }
             .clip(shape)
             .background(cardColor)

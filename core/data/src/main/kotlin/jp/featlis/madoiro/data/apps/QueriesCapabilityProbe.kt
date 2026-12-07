@@ -1,6 +1,5 @@
 package jp.featlis.madoiro.data.apps
 
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -90,30 +89,12 @@ object QueriesCapabilityProbe {
         sourceBounds: Rect? = null,
         activityOptions: Bundle? = null,
     ): Boolean {
-        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
-        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
-        val targetUser = userManager?.getUserForSerialNumber(sample.appKey.userSerialNumber)
-            ?: Process.myUserHandle()
-        val component = ComponentName(sample.appKey.packageName, sample.appKey.className)
-
-        if (launcherApps != null) {
-            try {
-                launcherApps.startMainActivity(component, targetUser, sourceBounds, activityOptions)
-                return true
-            } catch (_: Exception) {
-                // Fall back to PackageManager launch intent below.
-            }
-        }
-
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(sample.appKey.packageName)
-            ?: return false
-        return try {
-            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(launchIntent, activityOptions)
-            true
-        } catch (_: Exception) {
-            false
-        }
+        return AppLauncherExecutor.launchApp(
+            context = context,
+            appKey = sample.appKey,
+            sourceBounds = sourceBounds,
+            activityOptions = activityOptions,
+        )
     }
 
     private fun resolveActivity(packageManager: PackageManager, intent: Intent): ResolveInfo? {

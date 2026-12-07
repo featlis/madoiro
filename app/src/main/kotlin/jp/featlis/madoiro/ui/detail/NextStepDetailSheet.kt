@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -101,14 +103,13 @@ fun NextStepDetailSheet(
     onRequestCalendarPermission: () -> Unit,
     zoneId: ZoneId = ZoneId.systemDefault(),
     revealProgress: Float = 1f,
+    revealProgressProvider: (() -> Float)? = null,
     animationsEnabled: Boolean = true,
     onSyncRevealProgress: ((Float) -> Unit)? = null,
 ) {
     val cardBg = Color(palette.cardSurfaceArgb)
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
-    val scrimInteraction = remember { MutableInteractionSource() }
-    val sheetBgInteraction = remember { MutableInteractionSource() }
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -120,12 +121,13 @@ fun NextStepDetailSheet(
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val latestOnSyncRevealProgress by rememberUpdatedState(onSyncRevealProgress)
     val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
-    val clampedReveal = revealProgress.coerceIn(0f, 1f)
-    val latestClampedReveal by rememberUpdatedState(clampedReveal)
+    val resolveReveal = remember(revealProgressProvider, revealProgress) {
+        { (revealProgressProvider?.invoke() ?: revealProgress).coerceIn(0f, 1f) }
+    }
 
     suspend fun commitSyncedDismiss() {
         val hPx = sheetHeightPx.toFloat().coerceAtLeast(1f)
-        val syncedReveal = (latestClampedReveal + dragDismissOffsetY.value / hPx).coerceIn(0f, 1f)
+        val syncedReveal = (resolveReveal() + dragDismissOffsetY.value / hPx).coerceIn(0f, 1f)
         latestOnSyncRevealProgress?.invoke(syncedReveal)
         dragDismissOffsetY.snapTo(0f)
         latestOnDismiss()
@@ -204,12 +206,15 @@ fun NextStepDetailSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f * clampedReveal))
-                .clickable(
-                    interactionSource = scrimInteraction,
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+                .drawBehind {
+                    val reveal = resolveReveal()
+                    if (reveal > 0.001f) {
+                        drawRect(Color.Black.copy(alpha = 0.45f * reveal))
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { latestOnDismiss() }
+                },
         )
 
         val sheetShape = RoundedCornerShape(
@@ -228,7 +233,7 @@ fun NextStepDetailSheet(
                 }
                 .graphicsLayer {
                     val heightPx = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else size.height
-                    translationY = -(1f - clampedReveal) * heightPx + dragDismissOffsetY.value
+                    translationY = -(1f - resolveReveal()) * heightPx + dragDismissOffsetY.value
                 }
                 .coloredGlowShadow(
                     glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.24f),
@@ -244,11 +249,9 @@ fun NextStepDetailSheet(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clickable(
-                        interactionSource = sheetBgInteraction,
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .pointerInput(Unit) {
+                        detectTapGestures { }
+                    },
             )
             CompositionLocalProvider(LocalContentColor provides bodyInk) {
                 Column(

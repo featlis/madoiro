@@ -53,6 +53,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -153,6 +156,32 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Suppress("DEPRECATION")
+private fun Modifier.hideBehindOverlayForAccessibility(active: Boolean): Modifier = semantics {
+    if (active) {
+        invisibleToUser()
+    }
+}
+
+internal fun computeHasActiveOverlay(
+    showDefaultHomeGuide: Boolean,
+    showHideAppGuideDialog: Boolean,
+    isDrawerOpen: Boolean,
+    isSearchOpen: Boolean,
+    isSettingsOpen: Boolean,
+    isFavoritesPickerOpen: Boolean,
+    isNextStepDetailOpen: Boolean,
+    hasActionSheet: Boolean,
+): Boolean = showDefaultHomeGuide ||
+    showHideAppGuideDialog ||
+    isDrawerOpen ||
+    isSearchOpen ||
+    isSettingsOpen ||
+    isFavoritesPickerOpen ||
+    isNextStepDetailOpen ||
+    hasActionSheet
 
 @Composable
 fun HomeScreen(
@@ -295,14 +324,16 @@ fun HomeScreen(
         IndexBucketResolver.ORDERED_BUCKETS.filter { it in present }
     }
     val rightRailWidth = maxOf(20.dp, gestureRightPadding) + if (activeBuckets.isNotEmpty()) 28.dp else 0.dp
-    val hasActiveOverlay = showDefaultHomeGuide ||
-        showHideAppGuideDialog ||
-        isDrawerOpen ||
-        isSearchOpen ||
-        isSettingsOpen ||
-        isFavoritesPickerOpen ||
-        isNextStepDetailOpen ||
-        actionSheetApp != null
+    val hasActiveOverlay = computeHasActiveOverlay(
+        showDefaultHomeGuide = showDefaultHomeGuide,
+        showHideAppGuideDialog = showHideAppGuideDialog,
+        isDrawerOpen = isDrawerOpen,
+        isSearchOpen = isSearchOpen,
+        isSettingsOpen = isSettingsOpen,
+        isFavoritesPickerOpen = isFavoritesPickerOpen,
+        isNextStepDetailOpen = isNextStepDetailOpen,
+        hasActionSheet = actionSheetApp != null,
+    )
     val shouldAnimateHomeLight = shouldRunHomeLightAnimation(
         allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
         isAmbient = ambientController.isAmbient,
@@ -594,10 +625,24 @@ fun HomeScreen(
             val searchAction = onSearchBarClick ?: onOpenSearch
             val tuneAction: () -> Unit = onOpenSettings
 
-            val hasModalSheetForBlur = isNextStepDetailOpen ||
-                detailProgress.value > 0.05f ||
-                isFavoritesPickerOpen ||
-                actionSheetApp != null
+            val showDrawer by remember(isDrawerOpen) {
+                derivedStateOf { isDrawerOpen || drawerProgress.value > 0.001f }
+            }
+            val showDetail by remember(isNextStepDetailOpen) {
+                derivedStateOf { isNextStepDetailOpen || detailProgress.value > 0.001f }
+            }
+            val hasModalSheetForBlur by remember(
+                isNextStepDetailOpen,
+                isFavoritesPickerOpen,
+                actionSheetApp,
+            ) {
+                derivedStateOf {
+                    isNextStepDetailOpen ||
+                        detailProgress.value > 0.05f ||
+                        isFavoritesPickerOpen ||
+                        actionSheetApp != null
+                }
+            }
             val modalBlurProgress by animateFloatAsState(
                 targetValue = if (hasModalSheetForBlur) 1f else 0f,
                 animationSpec = if (animationsEnabled) {
@@ -614,6 +659,8 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .testTag("home_content_layer")
+                    .hideBehindOverlayForAccessibility(hasActiveOverlay)
                     .fluentBehindSheetBlur(
                         blurProgress = { modalBlurProgress },
                         animationsEnabled = animationsEnabled,
@@ -659,6 +706,7 @@ fun HomeScreen(
                     },
                 label = "home_orientation_crossfade",
             ) { landscape ->
+                val isCurrentOrientationPane = (landscape == isLandscape)
                 if (landscape) {
                     LandscapeHomeLayout(
                         palette = palette,
@@ -688,32 +736,32 @@ fun HomeScreen(
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
                         onOpenSettings = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 tuneAction()
                             }
                         },
                         onOpenNextStepDetail = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onOpenNextStepDetail()
                             }
                         },
                         onFavoritesCtaClick = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 favoritesAction()
                             }
                         },
                         onSearchBarClick = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 searchAction()
                             }
                         },
                         onLaunchApp = { app, bounds ->
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onLaunchApp(app, bounds)
                             }
                         },
                         onLongPressApp = { app ->
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onLongPressApp(app)
                             }
                         },
@@ -748,32 +796,32 @@ fun HomeScreen(
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
                         onOpenSettings = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 tuneAction()
                             }
                         },
                         onOpenNextStepDetail = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onOpenNextStepDetail()
                             }
                         },
                         onFavoritesCtaClick = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 favoritesAction()
                             }
                         },
                         onSearchBarClick = {
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 searchAction()
                             }
                         },
                         onLaunchApp = { app, bounds ->
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onLaunchApp(app, bounds)
                             }
                         },
                         onLongPressApp = { app ->
-                            if (!ambientController.isInteractionBlocked()) {
+                            if (isCurrentOrientationPane && !ambientController.isInteractionBlocked()) {
                                 onLongPressApp(app)
                             }
                         },
@@ -785,7 +833,7 @@ fun HomeScreen(
             }
             }
 
-            if (isDrawerOpen || drawerProgress.value > 0.001f) {
+            if (showDrawer) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -818,6 +866,30 @@ fun HomeScreen(
                         externalScrubBucket = externalScrubBucket,
                         externalScrubRevision = externalScrubRevision,
                         showBackdrop = false,
+                        onPullCloseProgress = { pullProgress ->
+                            isGestureDraggingDrawer = pullProgress > 0f
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                drawerProgress.snapTo((1f - pullProgress).coerceIn(0f, 1f))
+                            }
+                        },
+                        onPullCloseEnd = { shouldClose ->
+                            isGestureDraggingDrawer = false
+                            if (shouldClose) {
+                                onCloseDrawer()
+                            } else {
+                                scope.launch {
+                                    val target = if (isDrawerOpen) 1f else 0f
+                                    if (animationsEnabled) {
+                                        drawerProgress.animateTo(
+                                            targetValue = target,
+                                            animationSpec = tween(durationMillis = 180, easing = MadoiroMotionEasing),
+                                        )
+                                    } else {
+                                        drawerProgress.snapTo(target)
+                                    }
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -954,7 +1026,7 @@ fun HomeScreen(
                 )
             }
 
-            if (isNextStepDetailOpen || detailProgress.value > 0.001f) {
+            if (showDetail) {
                 NextStepDetailSheet(
                     palette = palette,
                     nowMillis = nowMillis,
@@ -965,7 +1037,8 @@ fun HomeScreen(
                     onRefreshWeather = onRefreshWeather,
                     onRequestCalendarPermission = onRequestCalendarPermission,
                     zoneId = zoneId,
-                    revealProgress = detailProgress.value,
+                    revealProgress = 1f,
+                    revealProgressProvider = { detailProgress.value },
                     animationsEnabled = animationsEnabled,
                     onSyncRevealProgress = { syncedReveal ->
                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -1007,8 +1080,10 @@ fun HomeScreen(
             }
 
             var lastRenderedActionApp by remember { mutableStateOf(actionSheetApp) }
-            if (actionSheetApp != null) {
-                lastRenderedActionApp = actionSheetApp
+            SideEffect {
+                if (actionSheetApp != null) {
+                    lastRenderedActionApp = actionSheetApp
+                }
             }
             AnimatedVisibility(
                 visible = actionSheetApp != null,

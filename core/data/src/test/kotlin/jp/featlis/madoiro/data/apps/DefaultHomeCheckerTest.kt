@@ -82,4 +82,15 @@ class DefaultHomeCheckerTest {
         assertNull(blankStatus.currentDefaultPackage)
         assertNull(blankStatus.currentDefaultActivity)
     }
+
+    @Test
+    fun `treats held ROLE_HOME on API 29+ as default home even when PM resolve differs`() {
+        val status = DefaultHomeChecker.evaluateResolvedHome(
+            selfPackageName = "jp.featlis.madoiro",
+            resolvedPackageName = "com.android.settings",
+            resolvedActivityName = null,
+            isHomeRoleHeld = true,
+        )
+        assertTrue(status.isDefaultHome)
+    }
 }

@@ -1,7 +1,11 @@
 package jp.featlis.madoiro.ui.accessibility
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -579,5 +583,50 @@ class AccessibilityAuditTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Suppress("DEPRECATION")
+    @Test
+    fun `home content behind active overlay sets InvisibleToUser semantics`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(480, settings)
+        var drawerOpen by mutableStateOf(false)
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = sampleFavorites(),
+                allApps = sampleApps(),
+                isDrawerOpen = drawerOpen,
+            )
+        }
+
+        val closedNode = composeRule.onNodeWithTag("home_content_layer", useUnmergedTree = true).fetchSemanticsNode()
+        assertFalse(SemanticsProperties.InvisibleToUser in closedNode.config)
+
+        composeRule.runOnUiThread { drawerOpen = true }
+        composeRule.waitForIdle()
+
+        val openNode = composeRule.onNodeWithTag("home_content_layer", useUnmergedTree = true).fetchSemanticsNode()
+        org.junit.Assert.assertTrue(SemanticsProperties.InvisibleToUser in openNode.config)
     }
 }

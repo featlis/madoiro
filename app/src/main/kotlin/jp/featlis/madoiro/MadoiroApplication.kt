@@ -15,13 +15,14 @@ class MadoiroApplication : Application() {
         UserSettingsStore.create(this)
     }
 
-    val launcherAppsRepository: LauncherAppsRepository by lazy {
+    private val launcherAppsRepositoryDelegate = lazy {
         LauncherAppsRepository(this) { pkg ->
             if (appIconCacheDelegate.isInitialized()) {
                 appIconCache.invalidatePackage(pkg)
             }
         }
     }
+    val launcherAppsRepository: LauncherAppsRepository by launcherAppsRepositoryDelegate
 
     override fun onCreate() {
         super.onCreate()
@@ -33,5 +34,12 @@ class MadoiroApplication : Application() {
         if (appIconCacheDelegate.isInitialized()) {
             appIconCache.onTrimMemory(level)
         }
+    }
+
+    override fun onTerminate() {
+        if (launcherAppsRepositoryDelegate.isInitialized()) {
+            launcherAppsRepository.stop()
+        }
+        super.onTerminate()
     }
 }

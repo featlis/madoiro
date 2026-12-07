@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import jp.featlis.madoiro.domain.model.LightMotion
 import kotlin.math.PI
-import kotlin.math.floor
 import kotlin.math.sin
 
 @Stable
@@ -20,16 +19,6 @@ class HomeLightPhases(
     val searchBorderPhase: () -> Float,
     val isAnimated: Boolean,
 )
-
-/**
- * Pure step-quantization helper for monotonic phase throttling (used in tests and frame-budget fallback).
- */
-fun quantizePhase(raw: Float, steps: Int): Float {
-    val safeSteps = steps.coerceAtLeast(1)
-    val wrapped = ((raw % 1f) + 1f) % 1f
-    val bucket = floor((wrapped * safeSteps).toDouble()).toInt().coerceIn(0, safeSteps - 1)
-    return bucket.toFloat() / safeSteps.toFloat()
-}
 
 fun shouldRunHomeLightAnimation(
     allowInfiniteAnimations: Boolean,

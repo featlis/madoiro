@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,8 +92,6 @@ fun AppActionBottomSheet(
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
     val accent = Color(palette.accentArgb)
-    val scrimInteraction = remember { MutableInteractionSource() }
-    val sheetBgInteraction = remember { MutableInteractionSource() }
     val dragOffsetY = remember { Animatable(0f) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -106,11 +105,9 @@ fun AppActionBottomSheet(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.45f))
-                .clickable(
-                    interactionSource = scrimInteraction,
-                    indication = null,
-                    onClick = onDismiss,
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismiss() }
+                },
         )
 
         Box(
@@ -134,11 +131,9 @@ fun AppActionBottomSheet(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clickable(
-                        interactionSource = sheetBgInteraction,
-                        indication = null,
-                        onClick = {},
-                    ),
+                    .pointerInput(Unit) {
+                        detectTapGestures {}
+                    },
             )
 
             CompositionLocalProvider(LocalContentColor provides bodyInk) {

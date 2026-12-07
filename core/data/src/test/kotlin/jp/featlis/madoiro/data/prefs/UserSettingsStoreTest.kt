@@ -236,4 +236,19 @@ class UserSettingsStoreTest {
             store.readInitialAppearanceSync().homeFavoritesViewMode,
         )
     }
+
+    @Test
+    fun `setCustomCity rejects invalid input and persists valid coordinates`() = runTest {
+        val store = createStore(this)
+        org.junit.Assert.assertFalse(store.setCustomCity("   ", 35.0, 139.0))
+        org.junit.Assert.assertFalse(store.setCustomCity("OutRange", 91.0, 139.0))
+        org.junit.Assert.assertFalse(store.setCustomCity("OutLon", 35.0, -181.0))
+        org.junit.Assert.assertFalse(store.setCustomCity("NaN", Double.NaN, 139.0))
+
+        org.junit.Assert.assertTrue(store.setCustomCity("  別府市  ", 33.2795, 131.5008))
+        val ctx = store.contextSettings.first()
+        assertEquals("別府市", ctx.customCityName)
+        assertEquals(33.2795, ctx.customLatitude!!, 0.0001)
+        assertEquals(131.5008, ctx.customLongitude!!, 0.0001)
+    }
 }

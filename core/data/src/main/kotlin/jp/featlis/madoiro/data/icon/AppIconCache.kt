@@ -4,11 +4,15 @@ import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.LruCache
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -17,6 +21,7 @@ class AppIconCache(
     maxSizeKb: Int? = null,
     private val loadDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(4),
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val negativeCacheTtlMs: Long = DEFAULT_NEGATIVE_CACHE_TTL_MS,
 ) {
     private val resolvedMaxKb: Int = maxSizeKb?.coerceAtLeast(1)
         ?: minOf(
@@ -24,10 +29,13 @@ class AppIconCache(
             (Runtime.getRuntime().maxMemory() / 1024L / 16L).toInt(),
         ).coerceAtLeast(1024)
 
+    private val cacheScope = CoroutineScope(SupervisorJob() + loadDispatcher)
     private val hits = AtomicLong(0L)
     private val misses = AtomicLong(0L)
     private val evictions = AtomicLong(0L)
-    private val inFlight = ConcurrentHashMap<IconCacheKey, CompletableDeferred<Bitmap?>>()
+    private val inFlight = ConcurrentHashMap<IconCacheKey, Deferred<Bitmap?>>()
+    private val packageGenerations = ConcurrentHashMap<String, AtomicLong>()
+    private val negativeCacheUntilMs = ConcurrentHashMap<IconCacheKey, Long>()
     private val latencyLock = Any()
     private val recentLoadLatenciesMs = ArrayDeque<Long>(LATENCY_WINDOW_SIZE)
 
@@ -66,31 +74,47 @@ class AppIconCache(
             return cached
         }
 
-        val createdDeferred = CompletableDeferred<Bitmap?>()
-        val existingDeferred = inFlight.putIfAbsent(key, createdDeferred)
-        if (existingDeferred != null) {
-            return existingDeferred.await()
+        val negUntil = negativeCacheUntilMs[key]
+        if (negUntil != null) {
+            if (nowMs() < negUntil) {
+                return null
+            }
+            negativeCacheUntilMs.remove(key, negUntil)
         }
 
-        misses.incrementAndGet()
-        return try {
+        val createdDeferred = cacheScope.async(start = CoroutineStart.LAZY) {
+            val startGen = generationFor(key.packageName).get()
+            misses.incrementAndGet()
             val start = nowMs()
-            val loaded = withContext(loadDispatcher) {
+            val loaded = try {
                 loader()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
             }
             val elapsed = (nowMs() - start).coerceAtLeast(0L)
             recordLatency(elapsed)
-            if (loaded != null) {
-                lruCache.put(key, loaded)
+            if (generationFor(key.packageName).get() == startGen) {
+                if (loaded != null) {
+                    negativeCacheUntilMs.remove(key)
+                    lruCache.put(key, loaded)
+                } else if (negativeCacheTtlMs > 0L) {
+                    negativeCacheUntilMs[key] = nowMs() + negativeCacheTtlMs
+                }
             }
-            createdDeferred.complete(loaded)
             loaded
-        } catch (t: Throwable) {
-            createdDeferred.completeExceptionally(t)
-            throw t
-        } finally {
-            inFlight.remove(key, createdDeferred)
         }
+        val activeDeferred = inFlight.putIfAbsent(key, createdDeferred) ?: createdDeferred
+        if (activeDeferred === createdDeferred) {
+            createdDeferred.invokeOnCompletion {
+                inFlight.remove(key, createdDeferred)
+            }
+            createdDeferred.start()
+        } else {
+            createdDeferred.cancel()
+        }
+        return activeDeferred.await()
     }
 
     @Suppress("DEPRECATION")
@@ -110,8 +134,15 @@ class AppIconCache(
     }
 
     fun invalidatePackage(packageName: String) {
+        generationFor(packageName).incrementAndGet()
         val keys = lruCache.snapshot().keys.filter { it.packageName == packageName }
         keys.forEach { lruCache.remove(it) }
+        val negKeys = negativeCacheUntilMs.keys.filter { it.packageName == packageName }
+        negKeys.forEach { negativeCacheUntilMs.remove(it) }
+    }
+
+    private fun generationFor(packageName: String): AtomicLong {
+        return packageGenerations.computeIfAbsent(packageName) { AtomicLong(0L) }
     }
 
     fun evictUnusedVariants(
@@ -166,6 +197,7 @@ class AppIconCache(
 
     companion object {
         const val DEFAULT_MAX_CACHE_KB = 8 * 1024
+        const val DEFAULT_NEGATIVE_CACHE_TTL_MS = 30_000L
         private const val LATENCY_WINDOW_SIZE = 128
     }
 }

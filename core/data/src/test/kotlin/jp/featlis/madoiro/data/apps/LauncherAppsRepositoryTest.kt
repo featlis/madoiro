@@ -1,5 +1,7 @@
 package jp.featlis.madoiro.data.apps
 
+import android.content.pm.ApplicationInfo
+import android.os.Process
 import jp.featlis.madoiro.data.db.AppUsageLocalEntity
 import jp.featlis.madoiro.data.db.FavoriteAppEntity
 import jp.featlis.madoiro.data.db.HiddenAppEntity
@@ -61,5 +63,34 @@ class LauncherAppsRepositoryTest {
         assertEquals(0, merged[1].favoriteOrder)
         assertEquals(5, merged[1].launchCount)
         assertEquals(999L, merged[1].lastLaunchedAtMs)
+    }
+
+    @Test
+    fun `isSystemAppFlags recognizes both FLAG_SYSTEM and FLAG_UPDATED_SYSTEM_APP`() {
+        assertTrue(LauncherAppsRepository.isSystemAppFlags(ApplicationInfo.FLAG_SYSTEM))
+        assertTrue(
+            LauncherAppsRepository.isSystemAppFlags(
+                ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP,
+            ),
+        )
+        assertTrue(LauncherAppsRepository.isSystemAppFlags(ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))
+        assertFalse(LauncherAppsRepository.isSystemAppFlags(0))
+    }
+
+    @Test
+    fun `suspended and unsuspended callbacks notify invalidation`() {
+        val invalidated = mutableListOf<String>()
+        val repo = LauncherAppsRepository(
+            context = RuntimeEnvironment.getApplication(),
+            refreshDispatcher = Dispatchers.Unconfined,
+            callbackDebounceMs = 0L,
+            onPackageInvalidated = { invalidated += it },
+        )
+        val user = Process.myUserHandle()
+        repo.launcherCallback.onPackagesSuspended(arrayOf("com.suspended.app"), user)
+        repo.launcherCallback.onPackagesUnsuspended(arrayOf("com.unsuspended.app"), user)
+        repo.stop()
+
+        assertEquals(listOf("com.suspended.app", "com.unsuspended.app"), invalidated)
     }
 }

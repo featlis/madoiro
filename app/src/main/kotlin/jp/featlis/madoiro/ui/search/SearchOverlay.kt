@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
 import jp.featlis.madoiro.ui.light.fluentSurface
 import androidx.compose.ui.layout.boundsInRoot
@@ -106,8 +109,9 @@ fun SearchOverlay(
     isLoadingApps: Boolean = false,
     showBackdrop: Boolean = true,
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     var inputPulseCounter by remember { mutableIntStateOf(0) }
+    var topMatchBounds by remember { mutableStateOf<Rect?>(null) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -172,7 +176,6 @@ fun SearchOverlay(
     val spectrumColors = remember(palette.lightSpectrumArgb) {
         palette.lightSpectrumArgb.map { Color(it) }
     }
-    val backdropInteraction = remember { MutableInteractionSource() }
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -189,11 +192,9 @@ fun SearchOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.36f else 0.50f))
-                .clickable(
-                    interactionSource = backdropInteraction,
-                    indication = null,
-                    onClick = {},
-                ),
+                .pointerInput(Unit) {
+                    detectTapGestures {}
+                },
         )
 
         Column(
@@ -279,7 +280,7 @@ fun SearchOverlay(
                         keyboardActions = KeyboardActions(
                             onSearch = {
                                 results.firstOrNull()?.let { top ->
-                                    onLaunchApp(top.app, null)
+                                    onLaunchApp(top.app, topMatchBounds)
                                     onClose()
                                 }
                             },
@@ -371,6 +372,11 @@ fun SearchOverlay(
                                 isBorderAnimated = isSearchLightAnimated,
                                 borderPhaseProvider = searchBorderPhaseProvider,
                                 topMatchConvergenceProvider = { topMatchConvergence.value },
+                                onBoundsChanged = { bounds ->
+                                    if (index == 0 && bounds != topMatchBounds) {
+                                        topMatchBounds = bounds
+                                    }
+                                },
                                 onLaunch = { bounds ->
                                     onLaunchApp(result.app, bounds)
                                     onClose()
@@ -398,6 +404,7 @@ private fun MatchedAppRow(
     isBorderAnimated: Boolean,
     borderPhaseProvider: () -> Float,
     topMatchConvergenceProvider: () -> Float,
+    onBoundsChanged: (Rect?) -> Unit,
     onLaunch: (Rect?) -> Unit,
     onLongPress: () -> Unit,
 ) {
@@ -445,6 +452,7 @@ private fun MatchedAppRow(
             )
             if (next != rowBounds) {
                 rowBounds = next
+                onBoundsChanged(next)
             }
         }
         .then(

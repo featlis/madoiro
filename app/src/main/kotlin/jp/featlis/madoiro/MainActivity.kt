@@ -29,7 +29,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +42,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import jp.featlis.madoiro.data.apps.AppLauncherExecutor
 import jp.featlis.madoiro.data.apps.DefaultHomeChecker
@@ -266,23 +266,23 @@ class MainActivity : ComponentActivity() {
         refreshTime()
 
         setContent {
-            val appearanceSettings by settingsStore.appearanceSettings.collectAsState(
-                initial = startupAppearance,
+            val appearanceSettings by settingsStore.appearanceSettings.collectAsStateWithLifecycle(
+                initialValue = startupAppearance,
             )
-            val contextSettings by settingsStore.contextSettings.collectAsState(
-                initial = ContextSettings(),
+            val contextSettings by settingsStore.contextSettings.collectAsStateWithLifecycle(
+                initialValue = ContextSettings(),
             )
-            val hasSkippedDefaultHomeGuide by settingsStore.hasSkippedDefaultHomeGuide.collectAsState(
-                initial = initialSkippedDefaultHomeGuide,
+            val hasSkippedDefaultHomeGuide by settingsStore.hasSkippedDefaultHomeGuide.collectAsStateWithLifecycle(
+                initialValue = initialSkippedDefaultHomeGuide,
             )
-            val suppressHideAppGuide by settingsStore.suppressHideAppGuide.collectAsState(
-                initial = false,
+            val suppressHideAppGuide by settingsStore.suppressHideAppGuide.collectAsStateWithLifecycle(
+                initialValue = false,
             )
             val cachedWeather by remember {
                 weatherRepository.observeCachedWeather()
-            }.collectAsState(initial = null)
+            }.collectAsStateWithLifecycle(initialValue = null)
 
-            val rawApps by launcherAppsRepository.apps.collectAsState()
+            val rawApps by launcherAppsRepository.apps.collectAsStateWithLifecycle()
             val personalUserSerial = remember {
                 val userManager = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
                 userManager?.getSerialNumberForUser(android.os.Process.myUserHandle()) ?: 0L
@@ -295,9 +295,9 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            val favoriteEntities by appStateRepository.favorites.collectAsState(initial = emptyList())
-            val hiddenEntities by appStateRepository.hiddenApps.collectAsState(initial = emptyList())
-            val usageEntities by appStateRepository.usage.collectAsState(initial = emptyList())
+            val favoriteEntities by appStateRepository.favorites.collectAsStateWithLifecycle(initialValue = emptyList())
+            val hiddenEntities by appStateRepository.hiddenApps.collectAsStateWithLifecycle(initialValue = emptyList())
+            val usageEntities by appStateRepository.usage.collectAsStateWithLifecycle(initialValue = emptyList())
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             var previousIsLight by remember { mutableStateOf<Boolean?>(null) }
@@ -435,28 +435,32 @@ class MainActivity : ComponentActivity() {
                 contextSettings.customLongitude,
             ) {
                 if (!isHomeResumed) return@LaunchedEffect
-                calendarResult = calendarRepository.loadTodayAndTomorrowEvents(zoneId = zoneId)
-                val coords = if (coarseLocationProvider.hasPermission()) {
-                    coarseLocationProvider.getCoarseCoordinates()
-                } else {
-                    null
-                }
+                runCatching {
+                    calendarResult = calendarRepository.loadTodayAndTomorrowEvents(zoneId = zoneId)
+                    val coords = if (coarseLocationProvider.hasPermission()) {
+                        coarseLocationProvider.getCoarseCoordinates()
+                    } else {
+                        null
+                    }
 
-                val fixedCity = contextSettings.resolveFixedCity()
-                val (targetLat, targetLon, targetLabel) = if (
-                    contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
-                    coords != null
-                ) {
-                    Triple(coords.first, coords.second, "現在地")
-                } else {
-                    Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
+                    val fixedCity = contextSettings.resolveFixedCity()
+                    val (targetLat, targetLon, targetLabel) = if (
+                        contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
+                        coords != null
+                    ) {
+                        Triple(coords.first, coords.second, "現在地")
+                    } else {
+                        Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
+                    }
+                    liveWeatherSnapshot = weatherRepository.getWeather(
+                        latitude = targetLat,
+                        longitude = targetLon,
+                        locationLabel = targetLabel,
+                        forceManual = false,
+                    )
+                }.onFailure { error ->
+                    android.util.Log.w("MainActivity", "Failed to load context/weather updates", error)
                 }
-                liveWeatherSnapshot = weatherRepository.getWeather(
-                    latitude = targetLat,
-                    longitude = targetLon,
-                    locationLabel = targetLabel,
-                    forceManual = false,
-                )
             }
 
             val effectiveWeather = liveWeatherSnapshot ?: cachedWeather
@@ -750,26 +754,30 @@ class MainActivity : ComponentActivity() {
                     scope.launch {
                         isRefreshingWeather = true
                         try {
-                            val coords = if (coarseLocationProvider.hasPermission()) {
-                                coarseLocationProvider.getCoarseCoordinates()
-                            } else {
-                                null
+                            runCatching {
+                                val coords = if (coarseLocationProvider.hasPermission()) {
+                                    coarseLocationProvider.getCoarseCoordinates()
+                                } else {
+                                    null
+                                }
+                                val fixedCity = contextSettings.resolveFixedCity()
+                                val (targetLat, targetLon, targetLabel) = if (
+                                    contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
+                                    coords != null
+                                ) {
+                                    Triple(coords.first, coords.second, "現在地")
+                                } else {
+                                    Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
+                                }
+                                liveWeatherSnapshot = weatherRepository.getWeather(
+                                    latitude = targetLat,
+                                    longitude = targetLon,
+                                    locationLabel = targetLabel,
+                                    forceManual = true,
+                                )
+                            }.onFailure { error ->
+                                android.util.Log.w("MainActivity", "Manual weather refresh failed", error)
                             }
-                            val fixedCity = contextSettings.resolveFixedCity()
-                            val (targetLat, targetLon, targetLabel) = if (
-                                contextSettings.weatherLocationMode == WeatherLocationMode.CURRENT_LOCATION &&
-                                coords != null
-                            ) {
-                                Triple(coords.first, coords.second, "現在地")
-                            } else {
-                                Triple(fixedCity.latitude, fixedCity.longitude, fixedCity.nameJa)
-                            }
-                            liveWeatherSnapshot = weatherRepository.getWeather(
-                                latitude = targetLat,
-                                longitude = targetLon,
-                                locationLabel = targetLabel,
-                                forceManual = true,
-                            )
                         } finally {
                             isRefreshingWeather = false
                         }

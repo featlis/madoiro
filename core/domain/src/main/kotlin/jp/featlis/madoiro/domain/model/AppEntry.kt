@@ -11,4 +11,10 @@ data class AppEntry(
     val isHidden: Boolean = false,
     val launchCount: Int = 0,
     val lastLaunchedAtMs: Long = 0L,
-)
+) {
+    init {
+        require(launchCount >= 0) { "launchCount must be non-negative" }
+        require(lastLaunchedAtMs >= 0L) { "lastLaunchedAtMs must be non-negative" }
+        require(favoriteOrder == null || favoriteOrder >= 0) { "favoriteOrder must be non-negative" }
+    }
+}

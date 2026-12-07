@@ -10,6 +10,7 @@ import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import android.util.Log
 import androidx.annotation.RequiresApi
 import jp.featlis.madoiro.data.db.AppUsageLocalEntity
 import jp.featlis.madoiro.data.db.FavoriteAppEntity
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,10 +35,15 @@ import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Loads and observes launchable applications strictly for the **personal profile** ([Process.myUserHandle]).
+ * Work / managed profiles are intentionally excluded in Madoiro.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LauncherAppsRepository(
     context: Context,
     refreshDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
+    private val callbackDebounceMs: Long = DEFAULT_CALLBACK_DEBOUNCE_MS,
     private val onPackageInvalidated: (String) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
@@ -46,6 +53,8 @@ class LauncherAppsRepository(
 
     private val refreshScope = CoroutineScope(SupervisorJob() + refreshDispatcher)
     private val refreshLock = Any()
+    private val debounceLock = Any()
+    private var debounceJob: Job? = null
     private val hasLoadedOnce = AtomicBoolean(false)
 
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
@@ -60,30 +69,40 @@ class LauncherAppsRepository(
     val isCallbackRegistered: Boolean
         get() = callbackRegistered
 
-    private val launcherCallback = object : LauncherApps.Callback() {
+    internal val launcherCallback: LauncherApps.Callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refreshAsync()
+            scheduleDebouncedRefresh()
         }
 
         override fun onPackageAdded(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refreshAsync()
+            scheduleDebouncedRefresh()
         }
 
         override fun onPackageChanged(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refreshAsync()
+            scheduleDebouncedRefresh()
         }
 
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach(onPackageInvalidated)
-            refreshAsync()
+            scheduleDebouncedRefresh()
         }
 
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach(onPackageInvalidated)
-            refreshAsync()
+            scheduleDebouncedRefresh()
+        }
+
+        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) {
+            packageNames.forEach(onPackageInvalidated)
+            scheduleDebouncedRefresh()
+        }
+
+        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) {
+            packageNames.forEach(onPackageInvalidated)
+            scheduleDebouncedRefresh()
         }
     }
 
@@ -112,12 +131,31 @@ class LauncherAppsRepository(
     }
 
     fun stop() {
+        synchronized(debounceLock) {
+            debounceJob?.cancel()
+            debounceJob = null
+        }
         val la = launcherApps
         if (callbackRegistered && la != null) {
             runCatching {
                 la.unregisterCallback(launcherCallback)
             }
             callbackRegistered = false
+        }
+    }
+
+    internal fun scheduleDebouncedRefresh(): Job {
+        if (callbackDebounceMs <= 0L) {
+            return refreshAsync()
+        }
+        synchronized(debounceLock) {
+            debounceJob?.cancel()
+            val next = refreshScope.launch {
+                delay(callbackDebounceMs)
+                refresh()
+            }
+            debounceJob = next
+            return next
         }
     }
 
@@ -129,36 +167,40 @@ class LauncherAppsRepository(
 
     fun refresh() {
         synchronized(refreshLock) {
-            val userHandle = Process.myUserHandle()
-            val userSerial = userManager?.getSerialNumberForUser(userHandle) ?: 0L
-            val activities = launcherApps?.getActivityList(null, userHandle).orEmpty()
-            val collator = Collator.getInstance(Locale.JAPANESE).apply {
-                strength = Collator.PRIMARY
-            }
-
-            val entries = activities
-                .asSequence()
-                .filter { it.componentName.packageName != selfPackageName }
-                .map { info -> toAppEntry(info, userSerial) }
-                .sortedWith { a, b ->
-                    val bucketCmp = IndexBucketResolver.bucketOrder(a.indexBucket)
-                        .compareTo(IndexBucketResolver.bucketOrder(b.indexBucket))
-                    if (bucketCmp != 0) return@sortedWith bucketCmp
-
-                    val readingA = a.readingHint ?: a.label
-                    val readingB = b.readingHint ?: b.label
-                    val readingCmp = collator.compare(readingA, readingB)
-                    if (readingCmp != 0) return@sortedWith readingCmp
-
-                    val labelCmp = collator.compare(a.label, b.label)
-                    if (labelCmp != 0) return@sortedWith labelCmp
-
-                    a.appKey.packageName.compareTo(b.appKey.packageName)
+            runCatching {
+                val userHandle = Process.myUserHandle()
+                val userSerial = userManager?.getSerialNumberForUser(userHandle) ?: 0L
+                val activities = launcherApps?.getActivityList(null, userHandle).orEmpty()
+                val collator = Collator.getInstance(Locale.JAPANESE).apply {
+                    strength = Collator.PRIMARY
                 }
-                .toList()
 
-            _apps.value = entries
-            hasLoadedOnce.set(true)
+                val entries = activities
+                    .asSequence()
+                    .filter { it.componentName.packageName != selfPackageName }
+                    .map { info -> toAppEntry(info, userSerial) }
+                    .sortedWith { a, b ->
+                        val bucketCmp = IndexBucketResolver.bucketOrder(a.indexBucket)
+                            .compareTo(IndexBucketResolver.bucketOrder(b.indexBucket))
+                        if (bucketCmp != 0) return@sortedWith bucketCmp
+
+                        val readingA = a.readingHint ?: a.label
+                        val readingB = b.readingHint ?: b.label
+                        val readingCmp = collator.compare(readingA, readingB)
+                        if (readingCmp != 0) return@sortedWith readingCmp
+
+                        val labelCmp = collator.compare(a.label, b.label)
+                        if (labelCmp != 0) return@sortedWith labelCmp
+
+                        a.appKey.packageName.compareTo(b.appKey.packageName)
+                    }
+                    .toList()
+
+                _apps.value = entries
+                hasLoadedOnce.set(true)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to refresh launcher apps; keeping previous list", error)
+            }
         }
     }
 
@@ -166,8 +208,7 @@ class LauncherAppsRepository(
         val label = info.label?.toString()?.takeIf { it.isNotBlank() }
             ?: info.componentName.packageName
         val appFlags = info.applicationInfo.flags
-        val isSystemApp = (appFlags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-            (appFlags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+        val isSystemApp = isSystemAppFlags(appFlags)
 
         val readingHint = resolveReadingHint(label)
         val indexBucket = IndexBucketResolver.resolveBucket(label, readingHint)
@@ -224,6 +265,13 @@ class LauncherAppsRepository(
     }
 
     companion object {
+        private const val TAG = "LauncherAppsRepository"
+        const val DEFAULT_CALLBACK_DEBOUNCE_MS = 350L
+
+        internal fun isSystemAppFlags(appFlags: Int): Boolean {
+            return (appFlags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+        }
+
         fun mergeAppState(
             rawApps: List<AppEntry>,
             favorites: List<FavoriteAppEntity>,

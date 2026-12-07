@@ -2,8 +2,7 @@ package jp.featlis.madoiro.ui.onboarding
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -435,17 +435,14 @@ fun FirstLaunchHomeGuideOverlay(
     val secondaryInk = Color(palette.secondaryInkArgb)
     val accent = Color(palette.accentArgb)
     val onAccent = Color(palette.onAccentArgb)
-    val scrimInteraction = remember { MutableInteractionSource() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(palette.scrimArgb).copy(alpha = 0.56f))
-            .clickable(
-                interactionSource = scrimInteraction,
-                indication = null,
-                onClick = {},
-            )
+            .pointerInput(Unit) {
+                detectTapGestures {}
+            }
             .safeDrawingPadding()
             .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,

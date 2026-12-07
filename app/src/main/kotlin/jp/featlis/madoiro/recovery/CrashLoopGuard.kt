@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -27,7 +28,7 @@ interface CrashStateStore {
 
 class CrashLoopPolicy(
     private val store: CrashStateStore,
-    private val clock: () -> Long = System::currentTimeMillis,
+    private val clock: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     fun recordCrash(nowMs: Long = clock()): Boolean {
         val state = store.read()
@@ -45,9 +46,16 @@ class CrashLoopPolicy(
 
     fun recordLaunchAndShouldEnterSafeMode(nowMs: Long = clock()): Boolean {
         val state = store.read()
-        val timestamps = pruneWindow(state.crashTimestampsMs, nowMs).toMutableList()
+        // If monotonic clock rebooted or wall clock rolled back (nowMs < stored), reset stale future timestamps cleanly.
+        val hasClockReset = (state.activeSession && nowMs < state.sessionStartMs) ||
+            state.crashTimestampsMs.any { it > nowMs }
+        val timestamps = if (hasClockReset) {
+            mutableListOf()
+        } else {
+            pruneWindow(state.crashTimestampsMs, nowMs).toMutableList()
+        }
 
-        if (state.activeSession && !state.crashRecordedForSession) {
+        if (!hasClockReset && state.activeSession && !state.crashRecordedForSession) {
             val elapsed = nowMs - state.sessionStartMs
             if (elapsed in 0L..CrashLoopGuard.WINDOW_MS) {
                 timestamps.add(state.sessionStartMs)
@@ -149,7 +157,7 @@ object CrashLoopGuard {
 
     private const val PREFS_NAME = "madoiro_crash_loop_guard"
     private const val CRASH_LOG_FILE = "last_crash.log"
-    private const val MAX_LOG_CHARS = 16_384
+    internal const val MAX_LOG_BYTES = 32 * 1024
 
     private val installed = AtomicBoolean(false)
 
@@ -158,9 +166,10 @@ object CrashLoopGuard {
 
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            val nowMs = System.currentTimeMillis()
-            runCatching { writeCrashLog(application, nowMs, thread, throwable) }
-            val thresholdReached = runCatching { policy(application).recordCrash(nowMs) }
+            val monotonicNowMs = SystemClock.elapsedRealtime()
+            val wallNowMs = System.currentTimeMillis()
+            runCatching { writeCrashLog(application, wallNowMs, thread, throwable) }
+            val thresholdReached = runCatching { policy(application).recordCrash(monotonicNowMs) }
                 .getOrDefault(false)
             if (thresholdReached) {
                 runCatching { SafeModeActivity.launch(application) }
@@ -204,7 +213,7 @@ object CrashLoopGuard {
         return CrashLoopPolicy(SharedPreferencesCrashStateStore(prefs))
     }
 
-    private fun writeCrashLog(
+    internal fun writeCrashLog(
         context: Context,
         timestampMs: Long,
         thread: Thread,
@@ -215,7 +224,7 @@ object CrashLoopGuard {
             PrintWriter(sw).use { pw -> throwable.printStackTrace(pw) }
         }.toString()
 
-        val header = buildString {
+        val rawText = buildString {
             appendLine("Time: ${formatter.format(Date(timestampMs))}")
             appendLine("Thread: ${thread.name}")
             appendLine("Exception: ${throwable.javaClass.name}: ${throwable.message.orEmpty()}")
@@ -223,11 +232,24 @@ object CrashLoopGuard {
             append(stackTrace)
         }
 
-        val sanitized = if (header.length > MAX_LOG_CHARS) {
-            header.take(MAX_LOG_CHARS)
-        } else {
-            header
+        val truncatedBytes = truncateUtf8ToMaxBytes(rawText, MAX_LOG_BYTES)
+        File(context.filesDir, CRASH_LOG_FILE).writeBytes(truncatedBytes)
+    }
+
+    internal fun truncateUtf8ToMaxBytes(text: String, maxBytes: Int): ByteArray {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size <= maxBytes) return bytes
+        var end = maxBytes
+        // Back off if we landed inside a UTF-8 multi-byte continuation sequence (10xxxxxx).
+        while (end > 0 && (bytes[end - 1].toInt() and 0xC0) == 0x80) {
+            end--
         }
-        File(context.filesDir, CRASH_LOG_FILE).writeText(sanitized, Charsets.UTF_8)
+        if (end > 0 && (bytes[end - 1].toInt() and 0x80) != 0) {
+            // Walk back off leading multi-byte start byte if incomplete.
+            var start = end - 1
+            while (start >= 0 && (bytes[start].toInt() and 0xC0) == 0x80) start--
+            end = start.coerceAtLeast(0)
+        }
+        return bytes.copyOf(end)
     }
 }

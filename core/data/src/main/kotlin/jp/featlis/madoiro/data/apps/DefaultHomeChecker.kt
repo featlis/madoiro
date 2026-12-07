@@ -27,6 +27,7 @@ object DefaultHomeChecker {
         selfPackageName: String,
         resolvedPackageName: String?,
         resolvedActivityName: String?,
+        isHomeRoleHeld: Boolean? = null,
     ): HomeRoleStatus {
         val normalizedPackage = resolvedPackageName
             ?.takeIf { it.isNotBlank() && it != ANDROID_RESOLVER_PACKAGE }
@@ -35,9 +36,10 @@ object DefaultHomeChecker {
         } else {
             resolvedActivityName?.takeIf { it.isNotBlank() }
         }
-        val isDefault = selfPackageName.isNotBlank() &&
+        val pmMatches = selfPackageName.isNotBlank() &&
             normalizedPackage != null &&
             normalizedPackage == selfPackageName
+        val isDefault = (isHomeRoleHeld == true) || pmMatches
 
         return HomeRoleStatus(
             isDefaultHome = isDefault,
@@ -47,12 +49,23 @@ object DefaultHomeChecker {
     }
 
     fun inspect(context: Context): HomeRoleStatus {
+        val isHomeRoleHeld = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = context.getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            } else {
+                null
+            }
+        } else {
+            null
+        }
         val resolveInfo = resolveHomeActivity(context.packageManager)
         val activityInfo = resolveInfo?.activityInfo
         return evaluateResolvedHome(
             selfPackageName = context.packageName,
             resolvedPackageName = activityInfo?.packageName,
             resolvedActivityName = activityInfo?.name,
+            isHomeRoleHeld = isHomeRoleHeld,
         )
     }
 
