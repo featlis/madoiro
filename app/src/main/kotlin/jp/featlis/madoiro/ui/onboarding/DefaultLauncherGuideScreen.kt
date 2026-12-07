@@ -2,7 +2,10 @@ package jp.featlis.madoiro.ui.onboarding
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -24,13 +28,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
+import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 
 private val MorningPaper = Color(0xFFF6F2E8)
 private val CardSurface = Color(0xFFFFFDF8)
@@ -406,6 +415,151 @@ private fun DebugSafeModeCard(
                     .heightIn(min = 48.dp),
             ) {
                 Text(text = "テスト用クラッシュを発生させる")
+            }
+        }
+    }
+}
+
+/**
+ * Design 3 first-launch overlay guiding the user to set Madoiro as the default home app.
+ */
+@Composable
+fun FirstLaunchHomeGuideOverlay(
+    palette: ResolvedScenePalette,
+    onRequestDefaultHome: () -> Unit,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardColor = Color(palette.cardSurfaceArgb).copy(alpha = maxOf(palette.cardAlpha, 0.92f))
+    val bodyInk = Color(palette.bodyInkArgb)
+    val secondaryInk = Color(palette.secondaryInkArgb)
+    val accent = Color(palette.accentArgb)
+    val onAccent = Color(palette.onAccentArgb)
+    val scrimInteraction = remember { MutableInteractionSource() }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(palette.scrimArgb).copy(alpha = 0.56f))
+            .clickable(
+                interactionSource = scrimInteraction,
+                indication = null,
+                onClick = {},
+            )
+            .safeDrawingPadding()
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val isLandscape = maxWidth > maxHeight
+        Surface(
+            shape = RoundedCornerShape(MadoiroShapeTokens.OuterCorner),
+            color = cardColor,
+            border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.24f)),
+            modifier = Modifier
+                .widthIn(max = if (isLandscape) 600.dp else 480.dp)
+                .fillMaxWidth()
+                .testTag("first_launch_home_guide"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = "Madoiro（窓色）を標準ホームに設定",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = bodyInk,
+                )
+                Text(
+                    text = "ホームボタンやホームジェスチャーですぐに開けるようになります。時間帯に寄り添う窓とよく使うアプリをすぐに使えます。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = bodyInk,
+                )
+                Text(
+                    text = "元のホームアプリは消えず、設定からいつでも戻せます",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = secondaryInk,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                if (isLandscape) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = onSkip,
+                            shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                            border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.35f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = bodyInk),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("guide_skip_default_home"),
+                        ) {
+                            Text(
+                                text = "今はスキップして使う",
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Button(
+                            onClick = onRequestDefaultHome,
+                            shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = accent,
+                                contentColor = onAccent,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .heightIn(min = 48.dp)
+                                .testTag("guide_set_default_home"),
+                        ) {
+                            Text(
+                                text = "Madoiro を標準ホームに設定する",
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onRequestDefaultHome,
+                        shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = onAccent,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("guide_set_default_home"),
+                    ) {
+                        Text(
+                            text = "Madoiro を標準ホームに設定する",
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onSkip,
+                        shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
+                        border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.35f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = bodyInk),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("guide_skip_default_home"),
+                    ) {
+                        Text(
+                            text = "今はスキップして使う",
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         }
     }

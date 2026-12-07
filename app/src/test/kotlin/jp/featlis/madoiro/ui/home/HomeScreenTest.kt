@@ -517,4 +517,56 @@ class HomeScreenTest {
         composeRule.onNodeWithText("23:00").assertIsDisplayed()
         composeRule.onNodeWithText("12月7日（月）").assertIsDisplayed()
     }
+
+    @Test
+    fun `first launch default home guide renders when enabled and hides once dismissed`() {
+        var showGuide by mutableStateOf(true)
+        var requestedDefaultHome = 0
+        var skippedCount = 0
+
+        composeRule.setContent {
+            val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+            val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = { requestedDefaultHome++ },
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                showDefaultHomeGuide = showGuide,
+                onSkipDefaultHomeGuide = {
+                    skippedCount++
+                    showGuide = false
+                },
+            )
+        }
+
+        composeRule.onNodeWithText("元のホームアプリは消えず、設定からいつでも戻せます").assertIsDisplayed()
+        composeRule.onNodeWithText("Madoiro を標準ホームに設定する").performClick()
+        assertEquals(1, requestedDefaultHome)
+
+        composeRule.onNodeWithText("今はスキップして使う").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, skippedCount)
+        assertEquals(0, composeRule.onAllNodesWithText("Madoiro を標準ホームに設定する").fetchSemanticsNodes().size)
+    }
 }

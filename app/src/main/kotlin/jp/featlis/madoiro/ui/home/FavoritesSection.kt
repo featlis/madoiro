@@ -535,6 +535,7 @@ fun EmptyFavoritesGuideCard(
                     Icon(
                         imageVector = MadoiroIcons.PlusIcon,
                         contentDescription = null,
+                        tint = onAccent,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -542,6 +543,7 @@ fun EmptyFavoritesGuideCard(
                         text = "アプリを選ぶ",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium,
+                        color = onAccent,
                     )
                 }
             }

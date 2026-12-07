@@ -451,5 +451,38 @@ class ScenePaletteContrastTest {
         assertSame(p1200, p1201)
     }
 
+    @Test
+    fun `empty favorites guide CTA button achieves at least 4_5 and 5_20 contrast across all scenes and accents`() {
+        var minMeasuredCr = Double.MAX_VALUE
+        println("=== EmptyFavorites CTA Button Contrast (5 scenes x 3 accents) ===")
+        for (scene in TimeScene.entries) {
+            val minute = steadyMinutes.getValue(scene)
+            for (pref in accentPreferences) {
+                val palette = ScenePaletteResolver.resolve(
+                    minuteOfDay = minute,
+                    settings = AppearanceSettings(
+                        sceneMode = SceneMode.AUTO,
+                        accentPreference = pref,
+                    ),
+                )
+                val cr = WcagContrast.contrastRatio(palette.onAccentArgb, palette.accentArgb)
+                if (cr < minMeasuredCr) minMeasuredCr = cr
+                println(
+                    "Scene=$scene Accent=$pref | bg=0x${palette.accentArgb.toUInt().toString(16)} " +
+                        "fg=0x${palette.onAccentArgb.toUInt().toString(16)} CR=${format(cr)}",
+                )
+                assertTrue(
+                    "CTA button contrast $cr < 4.5 for $scene / $pref",
+                    cr >= 4.5,
+                )
+                assertTrue(
+                    "CTA button contrast $cr < 5.20 for $scene / $pref",
+                    cr >= 5.20,
+                )
+            }
+        }
+        println("EmptyFavorites CTA Button Min Measured CR = ${format(minMeasuredCr)}")
+    }
+
     private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)
 }

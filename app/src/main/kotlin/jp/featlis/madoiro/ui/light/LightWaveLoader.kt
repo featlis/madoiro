@@ -3,22 +3,19 @@ package jp.featlis.madoiro.ui.light
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,22 +26,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
+import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
  * Light-wave progress indicator (replaces spinning circular loaders).
- * Draws two undulating gradient waves with light particles converging toward the center.
+ * Occupies a constant 24dp height slot; breathes subtly when idle and intensifies while active.
  */
 @Composable
 fun LightWaveLoader(
     palette: ResolvedScenePalette,
     allowInfiniteAnimations: Boolean,
     modifier: Modifier = Modifier,
+    isActive: Boolean = true,
     externalWavePhaseProvider: (() -> Float)? = null,
     externalParticlePhaseProvider: (() -> Float)? = null,
 ) {
@@ -53,29 +51,32 @@ fun LightWaveLoader(
     }
 
     if (!allowInfiniteAnimations) {
-        Row(
+        val barAlpha = if (isActive) 0.90f else 0.35f
+        val barBrush = remember(waveColors, barAlpha) {
+            Brush.horizontalGradient(waveColors.map { it.copy(alpha = barAlpha) })
+        }
+        Box(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .height(24.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(4.dp)
+                    .fillMaxWidth()
+                    .height(if (isActive) 4.dp else 2.dp)
                     .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
-                    .background(Brush.horizontalGradient(waveColors)),
-            )
-            Text(
-                text = "検索中",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Normal,
-                color = Color(palette.secondaryInkArgb),
+                    .background(barBrush),
             )
         }
         return
     }
+
+    val activityStrength by animateFloatAsState(
+        targetValue = if (isActive) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = MadoiroMotionEasing),
+        label = "wave_loader_activity",
+    )
 
     val safePhaseProvider: () -> Float
     val safeParticleProvider: () -> Float
@@ -108,11 +109,11 @@ fun LightWaveLoader(
 
     val wave1 = remember { Path() }
     val wave2 = remember { Path() }
-    val wave1Brush = remember(waveColors) {
-        Brush.horizontalGradient(waveColors.map { it.copy(alpha = 0.85f) })
+    val wave1BaseBrush = remember(waveColors) {
+        Brush.horizontalGradient(waveColors)
     }
-    val wave2Brush = remember(waveColors) {
-        Brush.horizontalGradient(waveColors.reversed().map { it.copy(alpha = 0.55f) })
+    val wave2BaseBrush = remember(waveColors) {
+        Brush.horizontalGradient(waveColors.reversed())
     }
     val particleColor = Color(palette.accentArgb)
     val secondaryParticle = Color(palette.orbPrimaryArgb)
@@ -120,13 +121,19 @@ fun LightWaveLoader(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(20.dp),
+            .height(24.dp),
     ) {
         val w = size.width
         val h = size.height
         val centerY = h * 0.5f
         val phase = safePhaseProvider()
         val pProgress = ((safeParticleProvider() % 1f) + 1f) % 1f
+        val strength = activityStrength.coerceIn(0f, 1f)
+
+        val amp1 = (0.08f + 0.20f * strength) * h
+        val amp2 = (0.06f + 0.14f * strength) * h
+        val alpha1 = 0.42f + 0.48f * strength
+        val alpha2 = 0.28f + 0.34f * strength
 
         wave1.reset()
         wave2.reset()
@@ -135,8 +142,8 @@ fun LightWaveLoader(
             val fraction = i.toFloat() / steps.toFloat()
             val x = w * fraction
             val envelope = sin(fraction * PI).toFloat()
-            val y1 = centerY + sin(fraction * 4f * PI.toFloat() + phase) * (h * 0.24f) * envelope
-            val y2 = centerY + sin(fraction * 3.2f * PI.toFloat() - phase * 1.15f) * (h * 0.18f) * envelope
+            val y1 = centerY + sin(fraction * 4f * PI.toFloat() + phase) * amp1 * envelope
+            val y2 = centerY + sin(fraction * 3.2f * PI.toFloat() - phase * 1.15f) * amp2 * envelope
             if (i == 0) {
                 wave1.moveTo(x, y1)
                 wave2.moveTo(x, y2)
@@ -148,35 +155,38 @@ fun LightWaveLoader(
 
         drawPath(
             path = wave1,
-            brush = wave1Brush,
-            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+            brush = wave1BaseBrush,
+            alpha = alpha1,
+            style = Stroke(width = (1.5f + 0.7f * strength).dp.toPx(), cap = StrokeCap.Round),
         )
         drawPath(
             path = wave2,
-            brush = wave2Brush,
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+            brush = wave2BaseBrush,
+            alpha = alpha2,
+            style = Stroke(width = (1.1f + 0.5f * strength).dp.toPx(), cap = StrokeCap.Round),
         )
 
-        // 8 particles (4 per side) gently converging toward center
-        val countPerSide = 4
-        for (idx in 0 until countPerSide) {
-            val offset = (pProgress + idx / countPerSide.toFloat()) % 1f
-            val alpha = sin(offset * PI).toFloat().coerceIn(0f, 1f) * 0.85f
-            val radius = (1.6f + (1f - offset) * 1.4f).dp.toPx()
-            val leftX = w * 0.5f * offset
-            val rightX = w - w * 0.5f * offset
-            val yShift = sin(offset * 2f * PI.toFloat() + idx) * (h * 0.16f)
-            val color = if (idx % 2 == 0) particleColor else secondaryParticle
-            drawCircle(
-                color = color.copy(alpha = alpha),
-                radius = radius,
-                center = Offset(leftX, centerY + yShift),
-            )
-            drawCircle(
-                color = color.copy(alpha = alpha),
-                radius = radius,
-                center = Offset(rightX, centerY - yShift),
-            )
+        if (strength > 0.02f) {
+            val countPerSide = 4
+            for (idx in 0 until countPerSide) {
+                val offset = (pProgress + idx / countPerSide.toFloat()) % 1f
+                val alpha = sin(offset * PI).toFloat().coerceIn(0f, 1f) * 0.85f * strength
+                val radius = (1.6f + (1f - offset) * 1.4f).dp.toPx()
+                val leftX = w * 0.5f * offset
+                val rightX = w - w * 0.5f * offset
+                val yShift = sin(offset * 2f * PI.toFloat() + idx) * (h * 0.16f)
+                val color = if (idx % 2 == 0) particleColor else secondaryParticle
+                drawCircle(
+                    color = color.copy(alpha = alpha),
+                    radius = radius,
+                    center = Offset(leftX, centerY + yShift),
+                )
+                drawCircle(
+                    color = color.copy(alpha = alpha),
+                    radius = radius,
+                    center = Offset(rightX, centerY - yShift),
+                )
+            }
         }
     }
 }

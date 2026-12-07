@@ -20,8 +20,8 @@ class AppIconCache(
 ) {
     private val resolvedMaxKb: Int = maxSizeKb?.coerceAtLeast(1)
         ?: minOf(
-            16 * 1024,
-            (Runtime.getRuntime().maxMemory() / 1024L / 12L).toInt(),
+            DEFAULT_MAX_CACHE_KB,
+            (Runtime.getRuntime().maxMemory() / 1024L / 16L).toInt(),
         ).coerceAtLeast(1024)
 
     private val hits = AtomicLong(0L)
@@ -114,6 +114,16 @@ class AppIconCache(
         keys.forEach { lruCache.remove(it) }
     }
 
+    fun evictUnusedVariants(
+        isMonochrome: Boolean,
+        resolvedTintArgb: Int,
+    ) {
+        val keys = lruCache.snapshot().keys.filter { key ->
+            key.isMonochrome != isMonochrome || (isMonochrome && key.resolvedTintArgb != resolvedTintArgb)
+        }
+        keys.forEach { lruCache.remove(it) }
+    }
+
     fun snapshotMetrics(): IconCacheMetrics {
         val hitCount = hits.get()
         val missCount = misses.get()
@@ -155,6 +165,7 @@ class AppIconCache(
     }
 
     companion object {
+        const val DEFAULT_MAX_CACHE_KB = 8 * 1024
         private const val LATENCY_WINDOW_SIZE = 128
     }
 }

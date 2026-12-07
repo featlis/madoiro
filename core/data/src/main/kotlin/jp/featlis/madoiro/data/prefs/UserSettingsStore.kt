@@ -85,6 +85,18 @@ class UserSettingsStore(
             )
         }
 
+    val hasSkippedDefaultHomeGuide: Flow<Boolean> = safePrefsFlow
+        .map { prefs ->
+            val resolved = prefs[KEY_SKIPPED_DEFAULT_HOME_GUIDE] ?: false
+            if (syncMirrorPrefs != null && !syncMirrorPrefs.contains(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name)) {
+                syncMirrorPrefs.edit().putBoolean(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, resolved).apply()
+            }
+            resolved
+        }
+
+    val suppressHideAppGuide: Flow<Boolean> = safePrefsFlow
+        .map { prefs -> prefs[KEY_SUPPRESS_HIDE_APP_GUIDE] ?: false }
+
     fun readInitialAppearanceSync(): AppearanceSettings {
         val prefs = syncMirrorPrefs ?: return AppearanceSettings()
         return AppearanceSettings(
@@ -101,6 +113,19 @@ class UserSettingsStore(
             wallpaperBrightness = prefs.getFloat(KEY_WALLPAPER_BRIGHTNESS.name, 0f).coerceIn(-0.50f, 0.50f),
             wallpaperOverlayOpacity = prefs.getFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, 0.50f).coerceIn(0f, 1f),
         )
+    }
+
+    fun readHasSkippedDefaultHomeGuideSync(): Boolean {
+        return syncMirrorPrefs?.getBoolean(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, false) ?: false
+    }
+
+    suspend fun setHasSkippedDefaultHomeGuide(skipped: Boolean) {
+        syncMirrorPrefs?.edit()?.putBoolean(KEY_SKIPPED_DEFAULT_HOME_GUIDE.name, skipped)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_SKIPPED_DEFAULT_HOME_GUIDE] = skipped }
+    }
+
+    suspend fun setSuppressHideAppGuide(suppress: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_SUPPRESS_HIDE_APP_GUIDE] = suppress }
     }
 
     suspend fun setSceneMode(mode: SceneMode) {
@@ -232,6 +257,8 @@ class UserSettingsStore(
         private val KEY_CUSTOM_CITY_NAME = stringPreferencesKey("custom_city_name")
         private val KEY_CUSTOM_LATITUDE = doublePreferencesKey("custom_latitude")
         private val KEY_CUSTOM_LONGITUDE = doublePreferencesKey("custom_longitude")
+        private val KEY_SKIPPED_DEFAULT_HOME_GUIDE = booleanPreferencesKey("skipped_default_home_guide")
+        private val KEY_SUPPRESS_HIDE_APP_GUIDE = booleanPreferencesKey("suppress_hide_app_guide")
 
         fun create(context: Context): UserSettingsStore {
             val appCtx = context.applicationContext

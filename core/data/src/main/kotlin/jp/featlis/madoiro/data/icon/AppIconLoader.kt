@@ -4,9 +4,6 @@ import android.content.Context
 import android.content.pm.LauncherApps
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -25,7 +22,9 @@ class AppIconLoader(
 
     fun loadIconBitmap(key: IconCacheKey): Bitmap? {
         val densityDpi = appContext.resources.displayMetrics.densityDpi
-        val targetSizePx = (48f * appContext.resources.displayMetrics.density).roundToInt().coerceAtLeast(48)
+        val targetSizePx = (44f * appContext.resources.displayMetrics.density)
+            .roundToInt()
+            .coerceIn(44, MAX_ICON_SIZE_PX)
         val userHandle = userManager?.getUserForSerialNumber(key.userSerialNumber) ?: Process.myUserHandle()
         val activities = launcherApps?.getActivityList(key.packageName, userHandle).orEmpty()
         val activityInfo = activities.firstOrNull { it.componentName.className == key.className }
@@ -45,17 +44,26 @@ class AppIconLoader(
     }
 
     companion object {
+        const val MAX_ICON_SIZE_PX = 144
+        const val MONOCHROME_LIGHT_TINT_ARGB = 0xFF141414.toInt()
+        const val MONOCHROME_DARK_TINT_ARGB = 0xFFF5F5F5.toInt()
+
+        fun resolveMonochromeTintArgb(isLight: Boolean): Int {
+            return if (isLight) MONOCHROME_LIGHT_TINT_ARGB else MONOCHROME_DARK_TINT_ARGB
+        }
+
         fun renderDrawableToBitmap(
             drawable: Drawable,
             sizePx: Int,
             isMonochrome: Boolean,
             resolvedTintArgb: Int,
         ): Bitmap {
-            val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+            val clampedSize = sizePx.coerceIn(1, MAX_ICON_SIZE_PX)
+            val bitmap = Bitmap.createBitmap(clampedSize, clampedSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
 
             if (!isMonochrome) {
-                drawable.setBounds(0, 0, sizePx, sizePx)
+                drawable.setBounds(0, 0, clampedSize, clampedSize)
                 drawable.draw(canvas)
                 return bitmap
             }
@@ -66,41 +74,42 @@ class AppIconLoader(
                 val mono = drawable.monochrome
                 if (mono != null) {
                     val mutated = mono.mutate()
-                    val inset = -(sizePx * 0.18f).roundToInt()
+                    val inset = -(clampedSize * 0.18f).roundToInt()
                     mutated.colorFilter = PorterDuffColorFilter(resolvedTintArgb, PorterDuff.Mode.SRC_IN)
-                    mutated.setBounds(inset, inset, sizePx - inset, sizePx - inset)
+                    mutated.setBounds(inset, inset, clampedSize - inset, clampedSize - inset)
                     mutated.draw(canvas)
                     return bitmap
                 }
             }
 
             // Fallback for API 26-32 or AdaptiveIconDrawable without a monochrome layer:
-            // render normal icon into a temp bitmap, then composite with grayscale + duotone tint.
-            val rawBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-            val rawCanvas = Canvas(rawBitmap)
-            drawable.setBounds(0, 0, sizePx, sizePx)
-            drawable.draw(rawCanvas)
-
-            val grayscale = ColorMatrix().apply { setSaturation(0f) }
-            val r = ((resolvedTintArgb shr 16) and 0xFF) / 255f
-            val g = ((resolvedTintArgb shr 8) and 0xFF) / 255f
-            val b = (resolvedTintArgb and 0xFF) / 255f
-            val duotone = ColorMatrix(
-                floatArrayOf(
-                    0.45f + 0.55f * r, 0f, 0f, 0f, r * 28f,
-                    0f, 0.45f + 0.55f * g, 0f, 0f, g * 28f,
-                    0f, 0f, 0.45f + 0.55f * b, 0f, b * 28f,
-                    0f, 0f, 0f, 1f, 0f,
-                ),
-            )
-            grayscale.postConcat(duotone)
-
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(grayscale)
-            }
-            canvas.drawBitmap(rawBitmap, 0f, 0f, paint)
-            rawBitmap.recycle()
+            // draw once into the target bitmap and convert in-place to pure neutral high-contrast grayscale
+            // (zero second Bitmap allocation, guaranteed R == G == B, white stays 255, black stays 0).
+            drawable.setBounds(0, 0, clampedSize, clampedSize)
+            drawable.draw(canvas)
+            applyNeutralMonochromeInPlace(bitmap)
             return bitmap
+        }
+
+        internal fun applyNeutralMonochromeInPlace(bitmap: Bitmap) {
+            val width = bitmap.width
+            val height = bitmap.height
+            val pixelCount = width * height
+            val pixels = IntArray(pixelCount)
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+            val contrast = 1.25f
+            for (i in 0 until pixelCount) {
+                val argb = pixels[i]
+                val a = (argb ushr 24) and 0xFF
+                if (a == 0) continue
+                val r = (argb ushr 16) and 0xFF
+                val g = (argb ushr 8) and 0xFF
+                val b = argb and 0xFF
+                val luma = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                val v = ((luma - 127.5f) * contrast + 127.5f).roundToInt().coerceIn(0, 255)
+                pixels[i] = (a shl 24) or (v shl 16) or (v shl 8) or v
+            }
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         }
     }
 }

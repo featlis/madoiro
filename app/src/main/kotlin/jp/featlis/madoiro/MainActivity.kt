@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
     private var wakeTriggerCounter by mutableIntStateOf(0)
 
     private var isNextStepDetailOpen by mutableStateOf(false)
+    private var hasResolvedDefaultHome by mutableStateOf(false)
+    private var showHideAppGuideDialog by mutableStateOf(false)
     private var calendarResult by mutableStateOf<CalendarReadResult>(CalendarReadResult.PermissionDenied)
     private var liveWeatherSnapshot by mutableStateOf<WeatherSnapshot?>(null)
     private var isRefreshingWeather by mutableStateOf(false)
@@ -228,6 +230,7 @@ class MainActivity : ComponentActivity() {
         haptics = MadoiroHaptics(applicationContext)
 
         val startupAppearance = settingsStore.readInitialAppearanceSync()
+        val initialSkippedDefaultHomeGuide = settingsStore.readHasSkippedDefaultHomeGuideSync()
         val initialOrientation = startupAppearance.orientationLock.toActivityInfoOrientation()
         if (requestedOrientation != initialOrientation) {
             requestedOrientation = initialOrientation
@@ -261,6 +264,12 @@ class MainActivity : ComponentActivity() {
             )
             val contextSettings by settingsStore.contextSettings.collectAsState(
                 initial = ContextSettings(),
+            )
+            val hasSkippedDefaultHomeGuide by settingsStore.hasSkippedDefaultHomeGuide.collectAsState(
+                initial = initialSkippedDefaultHomeGuide,
+            )
+            val suppressHideAppGuide by settingsStore.suppressHideAppGuide.collectAsState(
+                initial = false,
             )
             val cachedWeather by remember {
                 weatherRepository.observeCachedWeather()
@@ -324,6 +333,18 @@ class MainActivity : ComponentActivity() {
                 syncSystemBarsPolarity(resolvedPalette.isLight)
             }
 
+            LaunchedEffect(appearanceSettings.monochromeIcons, resolvedPalette.isLight) {
+                val activeTint = if (appearanceSettings.monochromeIcons) {
+                    AppIconLoader.resolveMonochromeTintArgb(resolvedPalette.isLight)
+                } else {
+                    0
+                }
+                iconCache.evictUnusedVariants(
+                    isMonochrome = appearanceSettings.monochromeIcons,
+                    resolvedTintArgb = activeTint,
+                )
+            }
+
             LaunchedEffect(appearanceSettings.orientationLock) {
                 val targetOrientation = appearanceSettings.orientationLock.toActivityInfoOrientation()
                 if (requestedOrientation != targetOrientation) {
@@ -347,7 +368,11 @@ class MainActivity : ComponentActivity() {
                 isHomeResumed = isHomeResumed,
                 refreshKey = motionRefreshKey,
             )
-            val hasOverlay = isControlSheetOpen ||
+            val showDefaultHomeGuide =
+                hasResolvedDefaultHome && !homeRoleStatus.isDefaultHome && !hasSkippedDefaultHomeGuide
+            val hasOverlay = showDefaultHomeGuide ||
+                showHideAppGuideDialog ||
+                isControlSheetOpen ||
                 isDrawerOpen ||
                 isSearchOpen ||
                 isSettingsOpen ||
@@ -432,6 +457,7 @@ class MainActivity : ComponentActivity() {
             // 1. Action/Picker/Detail/Control sheet -> 2. Search -> 3. Drawer -> 4. Settings -> 5. Home root.
             BackHandler(enabled = true) {
                 when {
+                    showHideAppGuideDialog -> showHideAppGuideDialog = false
                     actionSheetApp != null -> actionSheetApp = null
                     isFavoritesPickerOpen -> isFavoritesPickerOpen = false
                     isNextStepDetailOpen -> isNextStepDetailOpen = false
@@ -630,6 +656,9 @@ class MainActivity : ComponentActivity() {
                 onHideApp = { app ->
                     scope.launch {
                         val result = appStateRepository.hideApp(app.appKey)
+                        if (!suppressHideAppGuide) {
+                            showHideAppGuideDialog = true
+                        }
                         val msg = if (result.wasFavorite) {
                             "お気に入りから外して非表示にしました"
                         } else {
@@ -749,6 +778,17 @@ class MainActivity : ComponentActivity() {
                         contextRefreshCounter++
                     }
                 },
+                showDefaultHomeGuide = showDefaultHomeGuide,
+                onSkipDefaultHomeGuide = {
+                    scope.launch { settingsStore.setHasSkippedDefaultHomeGuide(true) }
+                },
+                showHideAppGuideDialog = showHideAppGuideDialog,
+                onDismissHideAppGuideDialog = { dontShowAgain ->
+                    showHideAppGuideDialog = false
+                    if (dontShowAgain) {
+                        scope.launch { settingsStore.setSuppressHideAppGuide(true) }
+                    }
+                },
             )
         }
     }
@@ -847,6 +887,7 @@ class MainActivity : ComponentActivity() {
                 DefaultHomeChecker.inspect(applicationContext)
             }
             homeRoleStatus = status
+            hasResolvedDefaultHome = true
             probeResult = probeResult?.copy(homeRoleStatus = status)
         }
     }
@@ -857,6 +898,7 @@ class MainActivity : ComponentActivity() {
                 QueriesCapabilityProbe.inspect(applicationContext)
             }
             homeRoleStatus = inspected.homeRoleStatus
+            hasResolvedDefaultHome = true
             probeResult = inspected
         }
     }

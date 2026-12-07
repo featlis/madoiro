@@ -42,6 +42,7 @@ import jp.featlis.madoiro.ui.home.AmbientStateController
 import jp.featlis.madoiro.ui.home.HomeControlTab
 import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.light.MotionEnvironment
+import jp.featlis.madoiro.ui.search.SearchOverlay
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -51,6 +52,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -107,8 +109,10 @@ class DrawerAndSearchUiTest {
         initialDrawerOpen: Boolean = false,
         initialSearchOpen: Boolean = false,
         initialReorderMode: Boolean = false,
+        initialSuppressHideAppGuide: Boolean = false,
         maxFavorites: Int = 8,
         onDetailOpened: () -> Unit = {},
+        onHideGuideSuppressionChanged: (Boolean) -> Unit = {},
         onBackDispatcherReady: (OnBackPressedDispatcher?) -> Unit = {},
         onStateSnapshot: (
             apps: List<AppEntry>,
@@ -130,6 +134,8 @@ class DrawerAndSearchUiTest {
         var actionSheetApp by remember { mutableStateOf<AppEntry?>(null) }
         var drawerFilter by remember { mutableStateOf(AppFilter.ALL) }
         var drawerInitialBucket by remember { mutableStateOf<String?>(null) }
+        var suppressHideGuide by remember { mutableStateOf(initialSuppressHideAppGuide) }
+        var showHideAppGuideDialog by remember { mutableStateOf(false) }
 
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -283,6 +289,9 @@ class DrawerAndSearchUiTest {
                         entry
                     }
                 }
+                if (!suppressHideGuide) {
+                    showHideAppGuideDialog = true
+                }
                 scope.launch {
                     val msg = if (wasFav) {
                         "お気に入りから外して非表示にしました"
@@ -313,6 +322,14 @@ class DrawerAndSearchUiTest {
                 apps = apps.map { if (it.appKey == key) it.copy(isHidden = false) else it }
             },
             onSelectDrawerFilter = { drawerFilter = it },
+            showHideAppGuideDialog = showHideAppGuideDialog,
+            onDismissHideAppGuideDialog = { dontShowAgain ->
+                showHideAppGuideDialog = false
+                if (dontShowAgain) {
+                    suppressHideGuide = true
+                    onHideGuideSuppressionChanged(true)
+                }
+            },
         )
     }
 
@@ -647,5 +664,98 @@ class DrawerAndSearchUiTest {
         assertEquals("Index bar scrub must never trigger detail sheet", 0, detailOpens)
         composeRule.onNodeWithTag("alphabet_index_bar").assertIsDisplayed()
         composeRule.onNodeWithText("Zulu").assertIsDisplayed()
+    }
+
+    @Test
+    fun `search overlay hides blank query hint and keeps zero vertical shift during wave loading`() {
+        var isLoading by mutableStateOf(false)
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+
+        composeRule.setContent {
+            SearchOverlay(
+                apps = sampleCorpus(),
+                palette = palette,
+                monochromeIcons = false,
+                iconCache = null,
+                iconLoader = null,
+                animationsEnabled = true,
+                allowInfiniteAnimations = false,
+                isLoadingApps = isLoading,
+                onClose = {},
+                onLaunchApp = { _, _ -> },
+                onLongPressApp = {},
+            )
+        }
+
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("ひらがな", substring = true).fetchSemanticsNodes().size,
+        )
+
+        composeRule.onNodeWithTag("search_input").performTextInput("y")
+        composeRule.waitForIdle()
+        val settlingTop = composeRule.onNodeWithTag("search_results").fetchSemanticsNode().boundsInRoot.top
+
+        isLoading = true
+        composeRule.waitForIdle()
+        val loadingTop = composeRule.onNodeWithTag("search_results").fetchSemanticsNode().boundsInRoot.top
+
+        isLoading = false
+        composeRule.waitForIdle()
+        val idleTop = composeRule.onNodeWithTag("search_results").fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue(
+            "Expected 0px vertical shift across settling/loading/idle ($settlingTop, $loadingTop, $idleTop)",
+            abs(settlingTop - loadingTop) <= 0.5f && abs(loadingTop - idleTop) <= 0.5f,
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port")
+    fun `hiding an app shows restore guide dialog until dont-show-again checkbox is confirmed`() {
+        var suppressed = false
+        composeRule.setContent {
+            Harness(
+                initialApps = sampleCorpus(),
+                initialDrawerOpen = true,
+                onHideGuideSuppressionChanged = { suppressed = it },
+            )
+        }
+
+        // First hide -> dialog appears; dismiss without checking checkbox
+        composeRule.onNodeWithTag("drawer_list").performScrollToNode(hasText("Chrome"))
+        composeRule.onNodeWithText("Chrome").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("非表示にする").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("アプリを非表示にしました").assertIsDisplayed()
+        composeRule.onNodeWithText("非表示にしたアプリは「設定 ＞ アプリ管理 ＞ 非表示アプリ管理」からいつでも元に戻せます。").assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+        assertFalse(suppressed)
+
+        // Second hide -> dialog still appears; check "次から表示しない" then OK
+        composeRule.onNodeWithTag("drawer_list").performScrollToNode(hasText("Discord"))
+        composeRule.onNodeWithText("Discord").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("非表示にする").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("アプリを非表示にしました").assertIsDisplayed()
+        composeRule.onNodeWithText("次から表示しない").performClick()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+        assertTrue(suppressed)
+
+        // Third hide -> dialog no longer appears
+        composeRule.onNodeWithTag("drawer_list").performScrollToNode(hasText("Gmail"))
+        composeRule.onNodeWithText("Gmail").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("非表示にする").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(0, composeRule.onAllNodesWithText("アプリを非表示にしました").fetchSemanticsNodes().size)
     }
 }

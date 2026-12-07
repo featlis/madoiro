@@ -38,7 +38,11 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -124,6 +128,7 @@ import jp.featlis.madoiro.ui.light.coloredGlowShadow
 import jp.featlis.madoiro.ui.light.flowingLightBorder
 import jp.featlis.madoiro.ui.light.rememberHomeLightPhases
 import jp.featlis.madoiro.ui.light.shouldRunHomeLightAnimation
+import jp.featlis.madoiro.ui.onboarding.FirstLaunchHomeGuideOverlay
 import jp.featlis.madoiro.ui.search.SearchOverlay
 import jp.featlis.madoiro.ui.settings.SettingsScreen
 import jp.featlis.madoiro.ui.settings.SettingsSubScreen
@@ -230,6 +235,10 @@ fun HomeScreen(
     onCloseSettings: () -> Unit = {},
     onSelectSettingsSubScreen: (SettingsSubScreen) -> Unit = {},
     onSaveCustomCity: (String, Double, Double) -> Unit = { _, _, _ -> },
+    showDefaultHomeGuide: Boolean = false,
+    onSkipDefaultHomeGuide: () -> Unit = {},
+    showHideAppGuideDialog: Boolean = false,
+    onDismissHideAppGuideDialog: (Boolean) -> Unit = {},
 ) {
     val animationsEnabled = !motionEnvironment.isAnimatorDisabled
     val targetNonAmbientLight = if (ambientController.isAmbient) 0f else 1f
@@ -276,7 +285,9 @@ fun HomeScreen(
         IndexBucketResolver.ORDERED_BUCKETS.filter { it in present }
     }
     val rightRailWidth = maxOf(20.dp, gestureRightPadding) + if (activeBuckets.isNotEmpty()) 28.dp else 0.dp
-    val hasActiveOverlay = isDrawerOpen ||
+    val hasActiveOverlay = showDefaultHomeGuide ||
+        showHideAppGuideDialog ||
+        isDrawerOpen ||
         isSearchOpen ||
         isSettingsOpen ||
         isControlSheetOpen ||
@@ -1035,6 +1046,101 @@ fun HomeScreen(
                         },
                     )
                 }
+            }
+
+            AnimatedVisibility(
+                visible = showDefaultHomeGuide,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(200, easing = MadoiroMotionEasing))
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing))
+                } else {
+                    ExitTransition.None
+                },
+            ) {
+                FirstLaunchHomeGuideOverlay(
+                    palette = palette,
+                    onRequestDefaultHome = onRequestDefaultHome,
+                    onSkip = onSkipDefaultHomeGuide,
+                )
+            }
+
+            if (showHideAppGuideDialog) {
+                var dontShowAgain by remember { mutableStateOf(false) }
+                val cardBg = Color(palette.cardSurfaceArgb)
+                val bodyInk = Color(palette.bodyInkArgb)
+                val secondaryInk = Color(palette.secondaryInkArgb)
+                val accent = Color(palette.accentArgb)
+                val onAccent = Color(palette.onAccentArgb)
+
+                AlertDialog(
+                    onDismissRequest = { onDismissHideAppGuideDialog(dontShowAgain) },
+                    containerColor = cardBg,
+                    titleContentColor = bodyInk,
+                    textContentColor = secondaryInk,
+                    shape = RoundedCornerShape(MadoiroShapeTokens.OuterCorner),
+                    title = {
+                        Text(
+                            text = "アプリを非表示にしました",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = bodyInk,
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                text = "非表示にしたアプリは「設定 ＞ アプリ管理 ＞ 非表示アプリ管理」からいつでも元に戻せます。",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = secondaryInk,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
+                                    .toggleable(
+                                        value = dontShowAgain,
+                                        role = Role.Checkbox,
+                                        onValueChange = { dontShowAgain = it },
+                                    )
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(
+                                    checked = dontShowAgain,
+                                    onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = accent,
+                                        checkmarkColor = onAccent,
+                                        uncheckedColor = secondaryInk,
+                                    ),
+                                )
+                                Text(
+                                    text = "次から表示しない",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = bodyInk,
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { onDismissHideAppGuideDialog(dontShowAgain) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                text = "OK",
+                                fontWeight = FontWeight.Medium,
+                                color = accent,
+                            )
+                        }
+                    },
+                )
             }
 
             if (snackbarHostState != null) {

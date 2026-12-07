@@ -119,4 +119,31 @@ class UserSettingsStoreTest {
         assertEquals(0.25f, syncSnapshot.wallpaperBrightness, 0.001f)
         assertEquals(0.50f, syncSnapshot.wallpaperOverlayOpacity, 0.001f)
     }
+
+    @Test
+    fun `first launch home guide skip and hide app guide suppression persist and mirror synchronously`() = runTest {
+        val file = tempFolder.newFile("guide_flags_madoiro_settings.preferences_pb")
+        file.delete()
+        val dataStore = PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = backgroundScope,
+            produceFile = { file },
+        )
+        val mirrorPrefs = RuntimeEnvironment.getApplication()
+            .getSharedPreferences("test_guide_flags_mirror", Context.MODE_PRIVATE)
+        mirrorPrefs.edit().clear().commit()
+
+        val writer = UserSettingsStore(dataStore, mirrorPrefs)
+        assertEquals(false, writer.readHasSkippedDefaultHomeGuideSync())
+        assertEquals(false, writer.hasSkippedDefaultHomeGuide.first())
+        assertEquals(false, writer.suppressHideAppGuide.first())
+
+        writer.setHasSkippedDefaultHomeGuide(true)
+        writer.setSuppressHideAppGuide(true)
+
+        val reader = UserSettingsStore(dataStore, mirrorPrefs)
+        assertEquals(true, reader.readHasSkippedDefaultHomeGuideSync())
+        assertEquals(true, reader.hasSkippedDefaultHomeGuide.first())
+        assertEquals(true, reader.suppressHideAppGuide.first())
+    }
 }

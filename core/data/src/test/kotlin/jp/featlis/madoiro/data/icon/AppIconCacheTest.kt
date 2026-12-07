@@ -157,4 +157,29 @@ class AppIconCacheTest {
         assertEquals(1, loaderCalls.get())
         assertTrue(cache.snapshotMetrics().loadP95Ms >= cache.snapshotMetrics().loadP50Ms)
     }
+
+    @Test
+    fun `default cap is at most 8MB and evictUnusedVariants removes stale color and tint keys`() = runBlocking {
+        val defaultCache = AppIconCache(loadDispatcher = Dispatchers.Unconfined)
+        assertTrue(defaultCache.snapshotMetrics().maxKb <= AppIconCache.DEFAULT_MAX_CACHE_KB)
+        assertEquals(8 * 1024, AppIconCache.DEFAULT_MAX_CACHE_KB)
+
+        val cache = AppIconCache(maxSizeKb = 256, loadDispatcher = Dispatchers.Unconfined)
+        val colorKey = key("com.a", mono = false, tint = 0)
+        val oldTintKey = key("com.a", mono = true, tint = AppIconLoader.MONOCHROME_DARK_TINT_ARGB)
+        val activeTintKey = key("com.a", mono = true, tint = AppIconLoader.MONOCHROME_LIGHT_TINT_ARGB)
+
+        cache.getOrLoad(colorKey) { testBitmap() }
+        cache.getOrLoad(oldTintKey) { testBitmap() }
+        cache.getOrLoad(activeTintKey) { testBitmap() }
+
+        cache.evictUnusedVariants(
+            isMonochrome = true,
+            resolvedTintArgb = AppIconLoader.MONOCHROME_LIGHT_TINT_ARGB,
+        )
+
+        assertNull(cache.getIfCached(colorKey))
+        assertNull(cache.getIfCached(oldTintKey))
+        assertNotNull(cache.getIfCached(activeTintKey))
+    }
 }

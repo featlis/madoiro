@@ -328,24 +328,16 @@ fun SearchOverlay(
                 }
             }
 
-            if (isLoadingApps || isSettling) {
-                LightWaveLoader(
-                    palette = palette,
-                    allowInfiniteAnimations = allowInfiniteAnimations,
-                    externalWavePhaseProvider = loaderWavePhaseProvider,
-                    externalParticlePhaseProvider = loaderParticlePhaseProvider,
-                )
-            }
+            LightWaveLoader(
+                palette = palette,
+                allowInfiniteAnimations = allowInfiniteAnimations,
+                isActive = isLoadingApps || isSettling,
+                externalWavePhaseProvider = loaderWavePhaseProvider,
+                externalParticlePhaseProvider = loaderParticlePhaseProvider,
+            )
 
             when {
-                query.isBlank() -> {
-                    Text(
-                        text = "ひらがな・カタカナ・ローマ字・英語でさがせます（例: らいん / youtube / rain）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryInk,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
+                query.isBlank() -> Unit
 
                 results.isEmpty() -> {
                     Spacer(modifier = Modifier.height(16.dp))

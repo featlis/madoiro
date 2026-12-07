@@ -54,7 +54,11 @@ fun AppIconTile(
 ) {
     val context = LocalContext.current
     val densityDpi = context.resources.displayMetrics.densityDpi
-    val resolvedTintArgb = if (monochromeIcons) palette.accentArgb else 0
+    val resolvedTintArgb = if (monochromeIcons) {
+        AppIconLoader.resolveMonochromeTintArgb(palette.isLight)
+    } else {
+        0
+    }
 
     val cacheKey = remember(
         app.appKey,
@@ -85,14 +89,34 @@ fun AppIconTile(
     }
 
     val shape = RoundedCornerShape(MadoiroShapeTokens.TileCorner)
-    val tileSurface = Color(palette.cardSurfaceArgb).copy(alpha = 0.86f)
+    val tileSurface = if (monochromeIcons) {
+        if (palette.isLight) {
+            Color(0xFFF6F6F6).copy(alpha = 0.92f)
+        } else {
+            Color(0xFF161616).copy(alpha = 0.82f)
+        }
+    } else {
+        Color(palette.cardSurfaceArgb).copy(alpha = 0.86f)
+    }
+    val tileBorderColor = if (monochromeIcons) {
+        if (palette.isLight) {
+            Color(0xFF141414).copy(alpha = 0.16f)
+        } else {
+            Color(0xFFF5F5F5).copy(alpha = 0.18f)
+        }
+    } else {
+        Color(palette.secondaryInkArgb).copy(alpha = 0.20f)
+    }
     val accent = Color(palette.accentArgb)
     val orbGlow = Color(palette.orbPrimaryArgb)
     val highlightAlpha = if (palette.isLight) 0.55f else 0.18f
 
-    Box(
-        modifier = modifier
-            .size(size)
+    val tileDecorator = if (monochromeIcons) {
+        Modifier
+            .clip(shape)
+            .background(tileSurface)
+    } else {
+        Modifier
             .coloredGlowShadow(
                 glowColor = orbGlow.copy(alpha = 0.22f),
                 cornerRadius = MadoiroShapeTokens.TileCorner,
@@ -120,18 +144,25 @@ fun AppIconTile(
                     cornerRadius = CornerRadius(MadoiroShapeTokens.TileCorner.toPx()),
                 )
             }
+    }
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(tileDecorator)
             .border(
                 width = 1.dp,
-                color = Color(palette.secondaryInkArgb).copy(alpha = 0.20f),
+                color = tileBorderColor,
                 shape = shape,
             )
             .padding(4.dp),
         contentAlignment = Alignment.Center,
     ) {
         val loaded = bitmap
-        if (loaded != null) {
+        val imageBitmap = remember(loaded) { loaded?.asImageBitmap() }
+        if (imageBitmap != null) {
             Image(
-                bitmap = loaded.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -144,7 +175,7 @@ fun AppIconTile(
                 text = monogram,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (monochromeIcons) accent else Color(palette.bodyInkArgb),
+                color = if (monochromeIcons) Color(resolvedTintArgb) else Color(palette.bodyInkArgb),
                 maxLines = 1,
             )
         }
