@@ -19,6 +19,7 @@ import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
+import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
@@ -68,7 +69,7 @@ class SettingsUiTest {
     @Test
     fun `portrait settings renders all 5 sections, window copy, custom city validation, and non-clickable attribution`() {
         var contextSettings by mutableStateOf(ContextSettings())
-        val appearanceSettings by mutableStateOf(AppearanceSettings(sceneMode = SceneMode.MORNING))
+        var appearanceSettings by mutableStateOf(AppearanceSettings(sceneMode = SceneMode.MORNING))
         var savedCustomCity: Triple<String, Double, Double>? = null
 
         composeRule.setContent {
@@ -109,6 +110,7 @@ class SettingsUiTest {
                 },
                 onSelectSwipeDownAction = {},
                 onSelectDrawerViewMode = {},
+                onSelectOrientationLock = { appearanceSettings = appearanceSettings.copy(orientationLock = it) },
                 onOpenFavoritesPicker = {},
                 onReorderFavorites = {},
                 onToggleFavorite = {},
@@ -136,6 +138,14 @@ class SettingsUiTest {
         assertEquals(0, composeRule.onAllNodesWithText("電車（別府↔高城）").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("別府湾の窓", substring = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithText("✓ 窓表示").performScrollTo().assertIsDisplayed()
+
+        // Orientation lock selection
+        composeRule.onNodeWithText("縦固定").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(OrientationLockMode.PORTRAIT, appearanceSettings.orientationLock)
+        composeRule.onNodeWithText("横固定").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(OrientationLockMode.LANDSCAPE, appearanceSettings.orientationLock)
 
         // Custom city form + validation (must NOT overwrite fixedCityId before valid save)
         composeRule.onNodeWithText("カスタム").performScrollTo().performClick()
@@ -203,6 +213,7 @@ class SettingsUiTest {
                 onSaveCustomCity = { _, _, _ -> },
                 onSelectSwipeDownAction = {},
                 onSelectDrawerViewMode = {},
+                onSelectOrientationLock = {},
                 onOpenFavoritesPicker = {},
                 onReorderFavorites = {},
                 onToggleFavorite = {},
@@ -332,6 +343,7 @@ class SettingsUiTest {
                 onSaveCustomCity = { _, _, _ -> },
                 onSelectSwipeDownAction = {},
                 onSelectDrawerViewMode = {},
+                onSelectOrientationLock = {},
                 onOpenFavoritesPicker = {},
                 onReorderFavorites = {},
                 onToggleFavorite = {},

@@ -8,4 +8,5 @@ data class AppearanceSettings(
     val accentPreference: AccentPreference = AccentPreference.AUTO_WALLPAPER,
     val monochromeIcons: Boolean = false,
     val drawerViewMode: DrawerViewMode = DrawerViewMode.LIST,
+    val orientationLock: OrientationLockMode = OrientationLockMode.AUTO,
 )

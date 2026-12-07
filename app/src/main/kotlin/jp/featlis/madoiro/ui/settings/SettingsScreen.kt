@@ -69,6 +69,7 @@ import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
+import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
@@ -116,6 +117,7 @@ fun SettingsScreen(
     onSaveCustomCity: (String, Double, Double) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
+    onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
     onOpenFavoritesPicker: () -> Unit,
     onReorderFavorites: (List<AppKey>) -> Unit,
     onToggleFavorite: (AppEntry) -> Unit,
@@ -250,6 +252,7 @@ fun SettingsScreen(
                                 onSaveCustomCity = onSaveCustomCity,
                                 onSelectSwipeDownAction = onSelectSwipeDownAction,
                                 onSelectDrawerViewMode = onSelectDrawerViewMode,
+                                onSelectOrientationLock = onSelectOrientationLock,
                                 onRequestDefaultHome = onRequestDefaultHome,
                                 onOpenHomeSettings = onOpenHomeSettings,
                                 onRefreshProbe = onRefreshProbe,
@@ -310,6 +313,7 @@ private fun SettingsRootContent(
     onSaveCustomCity: (String, Double, Double) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
+    onSelectOrientationLock: (OrientationLockMode) -> Unit,
     onRequestDefaultHome: () -> Unit,
     onOpenHomeSettings: () -> Unit,
     onRefreshProbe: () -> Unit,
@@ -433,6 +437,18 @@ private fun SettingsRootContent(
                 ),
                 selected = appearanceSettings.monochromeIcons,
                 onSelect = onSelectMonochromeIcons,
+            )
+
+            SettingsChipGroup(
+                title = "画面の向き",
+                palette = palette,
+                options = listOf(
+                    OrientationLockMode.AUTO to "自動",
+                    OrientationLockMode.PORTRAIT to "縦固定",
+                    OrientationLockMode.LANDSCAPE to "横固定",
+                ),
+                selected = appearanceSettings.orientationLock,
+                onSelect = onSelectOrientationLock,
             )
 
             Button(

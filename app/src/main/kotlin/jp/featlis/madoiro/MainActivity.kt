@@ -6,14 +6,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
-import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -58,11 +60,11 @@ import jp.featlis.madoiro.domain.color.WallpaperBackdropSample
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
-import jp.featlis.madoiro.domain.model.AppearanceSettings
-import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
+import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
+import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
@@ -73,7 +75,10 @@ import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.home.rememberAmbientStateController
 import jp.featlis.madoiro.ui.light.rememberMotionEnvironment
 import jp.featlis.madoiro.ui.settings.SettingsSubScreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -82,10 +87,21 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
 
     private var probeResult by mutableStateOf<QueriesProbeResult?>(null)
+    private var homeRoleStatus by mutableStateOf(
+        HomeRoleStatus(
+            isDefaultHome = false,
+            currentDefaultPackage = null,
+            currentDefaultActivity = null,
+        ),
+    )
+    private var currentZoneId by mutableStateOf(ZoneId.systemDefault())
     private var currentDateTime by mutableStateOf(LocalDateTime.now())
     private var wallpaperSample by mutableStateOf<WallpaperBackdropSample?>(null)
     private var isHomeResumed by mutableStateOf(false)
     private var motionRefreshKey by mutableIntStateOf(0)
+    private var currentIsLightForBars: Boolean? = null
+    private var lastAutoContextRefreshElapsedMs: Long = 0L
+    private var lastAutoContextRefreshDate: LocalDate? = null
     private var isControlSheetOpen by mutableStateOf(false)
     private var controlSheetTab by mutableStateOf(HomeControlTab.APPEARANCE)
     private var openedFromFavoritesGuide by mutableStateOf(false)
@@ -125,6 +141,9 @@ class MainActivity : ComponentActivity() {
 
     private val timeAndPowerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
+                currentZoneId = ZoneId.systemDefault()
+            }
             refreshTime()
             if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED ||
                 intent?.action == Intent.ACTION_SCREEN_ON
@@ -140,7 +159,10 @@ class MainActivity : ComponentActivity() {
     private val homeRoleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
-        refreshProbe()
+        refreshDefaultHomeStatusAsync()
+        if (probeResult != null) {
+            refreshProbeAsync()
+        }
     }
 
     private val coarseLocationPermissionLauncher = registerForActivityResult(
@@ -182,14 +204,18 @@ class MainActivity : ComponentActivity() {
             ),
         )
 
-        database = MadoiroDatabase.getInstance(applicationContext)
-        settingsStore = UserSettingsStore.create(applicationContext)
-        wallpaperToneRepository = WallpaperToneRepository(applicationContext)
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE
+        }
+
         val madoiroApp = application as? MadoiroApplication
-        iconCache = madoiroApp?.appIconCache ?: AppIconCache().also { madoiroApp?.appIconCache = it }
+        database = MadoiroDatabase.getInstance(applicationContext)
+        settingsStore = madoiroApp?.settingsStore ?: UserSettingsStore.create(applicationContext)
+        wallpaperToneRepository = WallpaperToneRepository(applicationContext)
+        iconCache = madoiroApp?.appIconCache ?: AppIconCache()
         iconLoader = AppIconLoader(applicationContext)
         appStateRepository = AppStateRepository(database)
-        launcherAppsRepository = LauncherAppsRepository(applicationContext) { pkg ->
+        launcherAppsRepository = madoiroApp?.launcherAppsRepository ?: LauncherAppsRepository(applicationContext) { pkg ->
             iconCache.invalidatePackage(pkg)
         }
         weatherRepository = OpenMeteoWeatherRepository.create(applicationContext)
@@ -197,10 +223,16 @@ class MainActivity : ComponentActivity() {
         calendarRepository = CalendarEventRepository(applicationContext)
         haptics = MadoiroHaptics(applicationContext)
 
+        val startupAppearance = settingsStore.readInitialAppearanceSync()
+        val initialOrientation = startupAppearance.orientationLock.toActivityInfoOrientation()
+        if (requestedOrientation != initialOrientation) {
+            requestedOrientation = initialOrientation
+        }
+
         lifecycle.addObserver(
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
-                    launcherAppsRepository.start()
+                    launcherAppsRepository.ensureStarted()
                     wallpaperToneRepository.start { sample ->
                         wallpaperSample = sample
                     }
@@ -210,19 +242,18 @@ class MainActivity : ComponentActivity() {
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
-                    launcherAppsRepository.stop()
                     wallpaperToneRepository.stop()
                     unregisterTimeAndPowerReceiver()
                 }
             },
         )
 
-        refreshProbe()
+        refreshDefaultHomeStatusAsync()
         refreshTime()
 
         setContent {
             val appearanceSettings by settingsStore.appearanceSettings.collectAsState(
-                initial = AppearanceSettings(),
+                initial = startupAppearance,
             )
             val contextSettings by settingsStore.contextSettings.collectAsState(
                 initial = ContextSettings(),
@@ -273,14 +304,27 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(resolvedPalette.isLight) {
                 previousIsLight = resolvedPalette.isLight
+                currentIsLightForBars = resolvedPalette.isLight
                 syncSystemBarsPolarity(resolvedPalette.isLight)
             }
 
-            LaunchedEffect(appearanceSettings.backgroundStyle, resolvedPalette.skyMidArgb) {
-                syncWallpaperWindowFlags(
-                    backgroundStyle = appearanceSettings.backgroundStyle,
-                    fallbackBgArgb = resolvedPalette.skyMidArgb,
-                )
+            LaunchedEffect(appearanceSettings.orientationLock) {
+                val targetOrientation = appearanceSettings.orientationLock.toActivityInfoOrientation()
+                if (requestedOrientation != targetOrientation) {
+                    requestedOrientation = targetOrientation
+                }
+            }
+
+            LaunchedEffect(isSettingsOpen) {
+                if (isSettingsOpen && probeResult == null) {
+                    refreshProbeAsync()
+                }
+            }
+
+            LaunchedEffect(isControlSheetOpen, controlSheetTab) {
+                if (isControlSheetOpen && controlSheetTab == HomeControlTab.DIAGNOSTICS && probeResult == null) {
+                    refreshProbeAsync()
+                }
             }
 
             val motionEnvironment = rememberMotionEnvironment(
@@ -306,11 +350,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val zoneId = remember { ZoneId.systemDefault() }
+            val zoneId = currentZoneId
             val todayIsoDate = remember(currentDateTime) {
                 currentDateTime.toLocalDate().toString()
             }
-            val nowMillis = remember(currentDateTime) {
+            val nowMillis = remember(currentDateTime, zoneId) {
                 currentDateTime.atZone(zoneId).toInstant().toEpochMilli()
             }
 
@@ -396,7 +440,19 @@ class MainActivity : ComponentActivity() {
             val formattedDate = remember(currentDateTime) {
                 currentDateTime.format(DATE_FORMATTER)
             }
-            val currentProbe = probeResult ?: QueriesCapabilityProbe.inspect(this)
+            val currentProbe = remember(probeResult, homeRoleStatus, allApps.size) {
+                probeResult ?: QueriesProbeResult(
+                    apiLevel = Build.VERSION.SDK_INT,
+                    selfPackageName = packageName,
+                    totalLauncherActivities = allApps.size + 1,
+                    externalLauncherActivities = allApps.size,
+                    selfExcludedFromExternal = true,
+                    launchIntentResolvedCount = allApps.size,
+                    deleteIntentResolvable = true,
+                    homeRoleStatus = homeRoleStatus,
+                    sampleApps = emptyList(),
+                )
+            }
             val cacheMetrics = remember(
                 isControlSheetOpen,
                 controlSheetTab,
@@ -449,9 +505,12 @@ class MainActivity : ComponentActivity() {
                 onSelectDrawerViewMode = { mode ->
                     scope.launch { settingsStore.setDrawerViewMode(mode) }
                 },
+                onSelectOrientationLock = { mode ->
+                    scope.launch { settingsStore.setOrientationLock(mode) }
+                },
                 onRequestDefaultHome = ::requestDefaultHome,
                 onOpenHomeSettings = ::openHomeSettings,
-                onRefreshProbe = ::refreshProbe,
+                onRefreshProbe = ::refreshProbeAsync,
                 onLaunchSampleApp = ::launchSampleApp,
                 onOpenSafeMode = { SafeModeActivity.launch(this) },
                 onTriggerTestCrash = {
@@ -675,19 +734,17 @@ class MainActivity : ComponentActivity() {
         isReorderMode = false
         drawerInitialBucket = null
         wakeTriggerCounter++
-        contextRefreshCounter++
         refreshTime()
-        refreshProbe()
-        launcherAppsRepository.refresh()
+        maybeTriggerAutoContextRefresh()
     }
 
     override fun onResume() {
         super.onResume()
         isHomeResumed = true
         motionRefreshKey++
-        contextRefreshCounter++
         refreshTime()
-        refreshProbe()
+        maybeTriggerAutoContextRefresh()
+        refreshDefaultHomeStatusAsync()
         stabilityHandler.removeCallbacks(markStableRunnable)
         stabilityHandler.postDelayed(markStableRunnable, CrashLoopGuard.STABLE_DURATION_MS)
     }
@@ -697,6 +754,11 @@ class MainActivity : ComponentActivity() {
         isHomeResumed = false
         stabilityHandler.removeCallbacks(markStableRunnable)
         CrashLoopGuard.markPaused(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        currentIsLightForBars?.let(::syncSystemBarsPolarity)
     }
 
     private fun registerTimeAndPowerReceiver() {
@@ -727,26 +789,42 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun syncWallpaperWindowFlags(
-        backgroundStyle: BackgroundStyle,
-        fallbackBgArgb: Int,
-    ) {
-        if (backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO) {
-            window.setFormat(PixelFormat.TRANSLUCENT)
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setBackgroundDrawable(ColorDrawable(fallbackBgArgb))
+    private fun maybeTriggerAutoContextRefresh() {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val today = currentDateTime.toLocalDate()
+        val elapsed = nowElapsed - lastAutoContextRefreshElapsedMs
+        if (lastAutoContextRefreshDate != today ||
+            lastAutoContextRefreshElapsedMs == 0L ||
+            elapsed >= CONTEXT_AUTO_REFRESH_COOLDOWN_MS
+        ) {
+            lastAutoContextRefreshElapsedMs = nowElapsed
+            lastAutoContextRefreshDate = today
+            contextRefreshCounter++
         }
     }
 
     private fun refreshTime() {
-        currentDateTime = LocalDateTime.now()
+        currentDateTime = LocalDateTime.now(currentZoneId)
     }
 
-    private fun refreshProbe() {
-        probeResult = QueriesCapabilityProbe.inspect(this)
+    private fun refreshDefaultHomeStatusAsync() {
+        lifecycleScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                DefaultHomeChecker.inspect(applicationContext)
+            }
+            homeRoleStatus = status
+            probeResult = probeResult?.copy(homeRoleStatus = status)
+        }
+    }
+
+    private fun refreshProbeAsync() {
+        lifecycleScope.launch {
+            val inspected = withContext(Dispatchers.IO) {
+                QueriesCapabilityProbe.inspect(applicationContext)
+            }
+            homeRoleStatus = inspected.homeRoleStatus
+            probeResult = inspected
+        }
     }
 
     private fun requestDefaultHome() {
@@ -823,7 +901,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun OrientationLockMode.toActivityInfoOrientation(): Int {
+        return when (this) {
+            OrientationLockMode.AUTO -> ActivityInfo.SCREEN_ORIENTATION_USER
+            OrientationLockMode.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            OrientationLockMode.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
+        }
+    }
+
     companion object {
+        private const val CONTEXT_AUTO_REFRESH_COOLDOWN_MS = 60_000L
         private val TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("HH:mm", Locale.JAPAN)
         private val DATE_FORMATTER: DateTimeFormatter =

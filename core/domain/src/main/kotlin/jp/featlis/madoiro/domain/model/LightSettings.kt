@@ -12,6 +12,12 @@ enum class LightMotion {
     OFF,
 }
 
+enum class OrientationLockMode {
+    AUTO,
+    PORTRAIT,
+    LANDSCAPE,
+}
+
 enum class BackgroundStyle {
     BEPPU_BAY,
     WALLPAPER_PHOTO,

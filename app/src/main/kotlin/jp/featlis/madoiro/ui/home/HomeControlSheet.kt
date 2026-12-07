@@ -67,6 +67,7 @@ import jp.featlis.madoiro.domain.model.FixedCityPresets
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
+import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
@@ -113,6 +114,7 @@ fun HomeControlSheet(
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit = {},
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit = {},
     onSelectFixedCityId: (String) -> Unit = {},
+    onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
     onOpenSettings: (() -> Unit)? = null,
 ) {
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
@@ -244,6 +246,7 @@ fun HomeControlSheet(
                                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                                     onSelectFixedCityId = onSelectFixedCityId,
+                                    onSelectOrientationLock = onSelectOrientationLock,
                                 )
                             }
 
@@ -290,6 +293,7 @@ private fun AppearanceTabContent(
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectWeatherLocationMode: (WeatherLocationMode) -> Unit,
     onSelectFixedCityId: (String) -> Unit,
+    onSelectOrientationLock: (OrientationLockMode) -> Unit,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -411,6 +415,18 @@ private fun AppearanceTabContent(
         ),
         selected = settings.monochromeIcons,
         onSelect = onSelectMonochromeIcons,
+    )
+
+    OptionChipGroup(
+        title = "画面の向き",
+        palette = palette,
+        options = listOf(
+            OrientationLockMode.AUTO to "自動",
+            OrientationLockMode.PORTRAIT to "縦固定",
+            OrientationLockMode.LANDSCAPE to "横固定",
+        ),
+        selected = settings.orientationLock,
+        onSelect = onSelectOrientationLock,
     )
 
     Button(

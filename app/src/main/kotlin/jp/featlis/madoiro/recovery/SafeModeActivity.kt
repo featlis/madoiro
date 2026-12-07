@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import jp.featlis.madoiro.MainActivity
 import jp.featlis.madoiro.R
+import jp.featlis.madoiro.data.prefs.UserSettingsStore
 import java.io.File
 
 class SafeModeActivity : Activity() {
@@ -125,6 +126,10 @@ class SafeModeActivity : Activity() {
             deleteDatabase(dbName)
         }
         File(filesDir, "datastore").deleteRecursively()
+        getSharedPreferences(UserSettingsStore.SYNC_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
         cacheDir.listFiles()?.forEach { entry ->
             entry.deleteRecursively()
         }

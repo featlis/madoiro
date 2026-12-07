@@ -5,9 +5,12 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
+import androidx.annotation.RequiresApi
 import jp.featlis.madoiro.data.db.AppUsageLocalEntity
 import jp.featlis.madoiro.data.db.FavoriteAppEntity
 import jp.featlis.madoiro.data.db.HiddenAppEntity
@@ -16,14 +19,24 @@ import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.search.BuiltinAliasDictionary
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class LauncherAppsRepository(
     context: Context,
+    refreshDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val onPackageInvalidated: (String) -> Unit = {},
 ) {
     private val appContext = context.applicationContext
@@ -31,47 +44,71 @@ class LauncherAppsRepository(
     private val userManager = appContext.getSystemService(Context.USER_SERVICE) as? UserManager
     private val selfPackageName = appContext.packageName
 
+    private val refreshScope = CoroutineScope(SupervisorJob() + refreshDispatcher)
+    private val refreshLock = Any()
+    private val hasLoadedOnce = AtomicBoolean(false)
+
     private val _apps = MutableStateFlow<List<AppEntry>>(emptyList())
     val apps: StateFlow<List<AppEntry>> = _apps.asStateFlow()
 
+    @Volatile
     private var callbackRegistered = false
+
+    @Volatile
+    private var cachedTransliterator: Any? = null
+
+    val isCallbackRegistered: Boolean
+        get() = callbackRegistered
 
     private val launcherCallback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refresh()
+            refreshAsync()
         }
 
         override fun onPackageAdded(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refresh()
+            refreshAsync()
         }
 
         override fun onPackageChanged(packageName: String, user: UserHandle) {
             onPackageInvalidated(packageName)
-            refresh()
+            refreshAsync()
         }
 
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach(onPackageInvalidated)
-            refresh()
+            refreshAsync()
         }
 
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach(onPackageInvalidated)
-            refresh()
+            refreshAsync()
+        }
+    }
+
+    /**
+     * Registers [LauncherApps.Callback] once and triggers initial async load if not yet loaded.
+     */
+    fun ensureStarted() {
+        val la = launcherApps
+        if (!callbackRegistered && la != null) {
+            synchronized(refreshLock) {
+                if (!callbackRegistered) {
+                    runCatching {
+                        la.registerCallback(launcherCallback, Handler(Looper.getMainLooper()))
+                        callbackRegistered = true
+                    }
+                }
+            }
+        }
+        if (!hasLoadedOnce.get()) {
+            refreshAsync()
         }
     }
 
     fun start() {
-        val la = launcherApps
-        if (!callbackRegistered && la != null) {
-            runCatching {
-                la.registerCallback(launcherCallback)
-                callbackRegistered = true
-            }
-        }
-        refresh()
+        ensureStarted()
     }
 
     fun stop() {
@@ -84,36 +121,45 @@ class LauncherAppsRepository(
         }
     }
 
-    fun refresh() {
-        val userHandle = Process.myUserHandle()
-        val userSerial = userManager?.getSerialNumberForUser(userHandle) ?: 0L
-        val activities = launcherApps?.getActivityList(null, userHandle).orEmpty()
-        val collator = Collator.getInstance(Locale.JAPANESE).apply {
-            strength = Collator.PRIMARY
+    fun refreshAsync(): Job {
+        return refreshScope.launch {
+            refresh()
         }
+    }
 
-        val entries = activities
-            .asSequence()
-            .filter { it.componentName.packageName != selfPackageName }
-            .map { info -> toAppEntry(info, userSerial) }
-            .sortedWith { a, b ->
-                val bucketCmp = IndexBucketResolver.bucketOrder(a.indexBucket)
-                    .compareTo(IndexBucketResolver.bucketOrder(b.indexBucket))
-                if (bucketCmp != 0) return@sortedWith bucketCmp
-
-                val readingA = a.readingHint ?: a.label
-                val readingB = b.readingHint ?: b.label
-                val readingCmp = collator.compare(readingA, readingB)
-                if (readingCmp != 0) return@sortedWith readingCmp
-
-                val labelCmp = collator.compare(a.label, b.label)
-                if (labelCmp != 0) return@sortedWith labelCmp
-
-                a.appKey.packageName.compareTo(b.appKey.packageName)
+    fun refresh() {
+        synchronized(refreshLock) {
+            val userHandle = Process.myUserHandle()
+            val userSerial = userManager?.getSerialNumberForUser(userHandle) ?: 0L
+            val activities = launcherApps?.getActivityList(null, userHandle).orEmpty()
+            val collator = Collator.getInstance(Locale.JAPANESE).apply {
+                strength = Collator.PRIMARY
             }
-            .toList()
 
-        _apps.value = entries
+            val entries = activities
+                .asSequence()
+                .filter { it.componentName.packageName != selfPackageName }
+                .map { info -> toAppEntry(info, userSerial) }
+                .sortedWith { a, b ->
+                    val bucketCmp = IndexBucketResolver.bucketOrder(a.indexBucket)
+                        .compareTo(IndexBucketResolver.bucketOrder(b.indexBucket))
+                    if (bucketCmp != 0) return@sortedWith bucketCmp
+
+                    val readingA = a.readingHint ?: a.label
+                    val readingB = b.readingHint ?: b.label
+                    val readingCmp = collator.compare(readingA, readingB)
+                    if (readingCmp != 0) return@sortedWith readingCmp
+
+                    val labelCmp = collator.compare(a.label, b.label)
+                    if (labelCmp != 0) return@sortedWith labelCmp
+
+                    a.appKey.packageName.compareTo(b.appKey.packageName)
+                }
+                .toList()
+
+            _apps.value = entries
+            hasLoadedOnce.set(true)
+        }
     }
 
     private fun toAppEntry(info: LauncherActivityInfo, userSerial: Long): AppEntry {
@@ -143,11 +189,34 @@ class LauncherAppsRepository(
         BuiltinAliasDictionary.readingForLabel(label)?.let { return it }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && containsCjkIdeograph(label)) {
             return runCatching {
-                val transliterator = android.icu.text.Transliterator.getInstance("Han-Latin; Latin-Hiragana")
-                transliterator.transliterate(label).trim().takeIf { it.isNotBlank() }
+                val transliterator = getOrCreateTransliterator()
+                Api29Transliterator.transliterate(transliterator, label)
+                    .trim()
+                    .takeIf { it.isNotBlank() }
             }.getOrNull()
         }
         return null
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun getOrCreateTransliterator(): android.icu.text.Transliterator {
+        val existing = cachedTransliterator as? android.icu.text.Transliterator
+        if (existing != null) return existing
+        return Api29Transliterator.create().also { cachedTransliterator = it }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private object Api29Transliterator {
+        fun create(): android.icu.text.Transliterator {
+            return android.icu.text.Transliterator.getInstance("Han-Latin; Latin-Hiragana")
+        }
+
+        fun transliterate(
+            transliterator: android.icu.text.Transliterator,
+            input: String,
+        ): String {
+            return transliterator.transliterate(input)
+        }
     }
 
     private fun containsCjkIdeograph(text: String): Boolean {

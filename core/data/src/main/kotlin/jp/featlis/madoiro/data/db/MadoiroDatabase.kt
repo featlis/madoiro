@@ -94,5 +94,13 @@ abstract class MadoiroDatabase : RoomDatabase() {
                     .also { instance = it }
             }
         }
+
+        @androidx.annotation.VisibleForTesting
+        fun resetForTests() {
+            synchronized(this) {
+                instance?.close()
+                instance = null
+            }
+        }
     }
 }

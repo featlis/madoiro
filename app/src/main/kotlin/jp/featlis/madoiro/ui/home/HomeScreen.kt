@@ -1,6 +1,7 @@
 package jp.featlis.madoiro.ui.home
 
 import android.graphics.Rect
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -82,6 +83,7 @@ import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
 import jp.featlis.madoiro.domain.model.NextStepInfo
+import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
@@ -178,6 +180,7 @@ fun HomeScreen(
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit = {},
     onSelectDrawerFilter: (AppFilter) -> Unit = {},
     onSelectMonochromeIcons: (Boolean) -> Unit = {},
+    onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
     contextSettings: ContextSettings = ContextSettings(),
     weatherSnapshot: WeatherSnapshot? = null,
     nextStepInfo: NextStepInfo? = null,
@@ -323,6 +326,15 @@ fun HomeScreen(
         ) {
             val isLandscape = maxWidth > maxHeight
             val availableHeight = maxHeight
+            val horizonYRatio by animateFloatAsState(
+                targetValue = if (isLandscape) 0.46f else 0.42f,
+                animationSpec = if (animationsEnabled) {
+                    tween(durationMillis = 200, easing = MadoiroMotionEasing)
+                } else {
+                    snap()
+                },
+                label = "horizon_y_ratio",
+            )
 
             Box(
                 modifier = Modifier
@@ -340,7 +352,7 @@ fun HomeScreen(
                 // Layer 1: Beppu Bay backdrop or Wallpaper wash + protective scrim (full screen)
                 BeppuBayBackdrop(
                     palette = palette,
-                    horizonYRatio = if (isLandscape) 0.46f else 0.42f,
+                    horizonYRatio = horizonYRatio,
                 )
 
                 // Layer 2: Drifting light orbs (vanish in ambient)
@@ -362,113 +374,123 @@ fun HomeScreen(
                 }
             }
 
-            if (isLandscape) {
-                LandscapeHomeLayout(
-                    palette = palette,
-                    formattedTime = formattedTime,
-                    formattedDate = formattedDate,
-                    clockStyle = MadoiroTypographyTokens.clockLandscape(availableHeight),
-                    weatherSnapshot = weatherSnapshot,
-                    nextStepInfo = nextStepInfo,
-                    zoneId = zoneId,
-                    favoriteApps = favoriteApps,
-                    monochromeIcons = appearanceSettings.monochromeIcons,
-                    iconCache = iconCache,
-                    iconLoader = iconLoader,
-                    haptics = haptics,
-                    isAmbient = ambientController.isAmbient,
-                    allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
-                    animationsEnabled = animationsEnabled,
-                    nonAmbientLightAlpha = nonAmbientLightAlpha,
-                    nonAmbientUiAlpha = nonAmbientUiAlpha,
-                    rightRailWidth = rightRailWidth,
-                    isReorderMode = isReorderMode,
-                    onOpenControlSheet = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            tuneAction()
-                        }
-                    },
-                    onOpenNextStepDetail = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            onOpenNextStepDetail()
-                        }
-                    },
-                    onFavoritesCtaClick = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            favoritesAction()
-                        }
-                    },
-                    onSearchBarClick = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            searchAction()
-                        }
-                    },
-                    onLaunchApp = { app, bounds ->
-                        if (!ambientController.isInteractionBlocked()) {
-                            onLaunchApp(app, bounds)
-                        }
-                    },
-                    onLongPressApp = { app ->
-                        if (!ambientController.isInteractionBlocked()) {
-                            onLongPressApp(app)
-                        }
-                    },
-                    onReorderFavorites = onReorderFavorites,
-                    onExitReorderMode = onExitReorderMode,
-                )
-            } else {
-                PortraitHomeLayout(
-                    palette = palette,
-                    formattedTime = formattedTime,
-                    formattedDate = formattedDate,
-                    weatherSnapshot = weatherSnapshot,
-                    nextStepInfo = nextStepInfo,
-                    zoneId = zoneId,
-                    favoriteApps = favoriteApps,
-                    monochromeIcons = appearanceSettings.monochromeIcons,
-                    iconCache = iconCache,
-                    iconLoader = iconLoader,
-                    haptics = haptics,
-                    isAmbient = ambientController.isAmbient,
-                    allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
-                    animationsEnabled = animationsEnabled,
-                    nonAmbientLightAlpha = nonAmbientLightAlpha,
-                    nonAmbientUiAlpha = nonAmbientUiAlpha,
-                    rightRailWidth = rightRailWidth,
-                    isReorderMode = isReorderMode,
-                    onOpenControlSheet = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            tuneAction()
-                        }
-                    },
-                    onOpenNextStepDetail = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            onOpenNextStepDetail()
-                        }
-                    },
-                    onFavoritesCtaClick = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            favoritesAction()
-                        }
-                    },
-                    onSearchBarClick = {
-                        if (!ambientController.isInteractionBlocked()) {
-                            searchAction()
-                        }
-                    },
-                    onLaunchApp = { app, bounds ->
-                        if (!ambientController.isInteractionBlocked()) {
-                            onLaunchApp(app, bounds)
-                        }
-                    },
-                    onLongPressApp = { app ->
-                        if (!ambientController.isInteractionBlocked()) {
-                            onLongPressApp(app)
-                        }
-                    },
-                    onReorderFavorites = onReorderFavorites,
-                    onExitReorderMode = onExitReorderMode,
-                )
+            Crossfade(
+                targetState = isLandscape,
+                animationSpec = if (animationsEnabled) {
+                    tween(durationMillis = 180, easing = MadoiroMotionEasing)
+                } else {
+                    snap()
+                },
+                label = "home_orientation_crossfade",
+            ) { landscape ->
+                if (landscape) {
+                    LandscapeHomeLayout(
+                        palette = palette,
+                        formattedTime = formattedTime,
+                        formattedDate = formattedDate,
+                        clockStyle = MadoiroTypographyTokens.clockLandscape(availableHeight),
+                        weatherSnapshot = weatherSnapshot,
+                        nextStepInfo = nextStepInfo,
+                        zoneId = zoneId,
+                        favoriteApps = favoriteApps,
+                        monochromeIcons = appearanceSettings.monochromeIcons,
+                        iconCache = iconCache,
+                        iconLoader = iconLoader,
+                        haptics = haptics,
+                        isAmbient = ambientController.isAmbient,
+                        allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
+                        animationsEnabled = animationsEnabled,
+                        nonAmbientLightAlpha = nonAmbientLightAlpha,
+                        nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        rightRailWidth = rightRailWidth,
+                        isReorderMode = isReorderMode,
+                        onOpenControlSheet = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                tuneAction()
+                            }
+                        },
+                        onOpenNextStepDetail = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                onOpenNextStepDetail()
+                            }
+                        },
+                        onFavoritesCtaClick = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                favoritesAction()
+                            }
+                        },
+                        onSearchBarClick = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                searchAction()
+                            }
+                        },
+                        onLaunchApp = { app, bounds ->
+                            if (!ambientController.isInteractionBlocked()) {
+                                onLaunchApp(app, bounds)
+                            }
+                        },
+                        onLongPressApp = { app ->
+                            if (!ambientController.isInteractionBlocked()) {
+                                onLongPressApp(app)
+                            }
+                        },
+                        onReorderFavorites = onReorderFavorites,
+                        onExitReorderMode = onExitReorderMode,
+                    )
+                } else {
+                    PortraitHomeLayout(
+                        palette = palette,
+                        formattedTime = formattedTime,
+                        formattedDate = formattedDate,
+                        weatherSnapshot = weatherSnapshot,
+                        nextStepInfo = nextStepInfo,
+                        zoneId = zoneId,
+                        favoriteApps = favoriteApps,
+                        monochromeIcons = appearanceSettings.monochromeIcons,
+                        iconCache = iconCache,
+                        iconLoader = iconLoader,
+                        haptics = haptics,
+                        isAmbient = ambientController.isAmbient,
+                        allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
+                        animationsEnabled = animationsEnabled,
+                        nonAmbientLightAlpha = nonAmbientLightAlpha,
+                        nonAmbientUiAlpha = nonAmbientUiAlpha,
+                        rightRailWidth = rightRailWidth,
+                        isReorderMode = isReorderMode,
+                        onOpenControlSheet = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                tuneAction()
+                            }
+                        },
+                        onOpenNextStepDetail = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                onOpenNextStepDetail()
+                            }
+                        },
+                        onFavoritesCtaClick = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                favoritesAction()
+                            }
+                        },
+                        onSearchBarClick = {
+                            if (!ambientController.isInteractionBlocked()) {
+                                searchAction()
+                            }
+                        },
+                        onLaunchApp = { app, bounds ->
+                            if (!ambientController.isInteractionBlocked()) {
+                                onLaunchApp(app, bounds)
+                            }
+                        },
+                        onLongPressApp = { app ->
+                            if (!ambientController.isInteractionBlocked()) {
+                                onLongPressApp(app)
+                            }
+                        },
+                        onReorderFavorites = onReorderFavorites,
+                        onExitReorderMode = onExitReorderMode,
+                    )
+                }
             }
 
             if (!ambientController.isAmbient && !hasActiveOverlay && activeBuckets.isNotEmpty()) {
@@ -565,6 +587,7 @@ fun HomeScreen(
                     onSaveCustomCity = onSaveCustomCity,
                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                     onSelectDrawerViewMode = onSelectDrawerViewMode,
+                    onSelectOrientationLock = onSelectOrientationLock,
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
                     onReorderFavorites = onReorderFavorites,
                     onToggleFavorite = onToggleFavorite,
@@ -611,6 +634,7 @@ fun HomeScreen(
                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                     onSelectWeatherLocationMode = onSelectWeatherLocationMode,
                     onSelectFixedCityId = onSelectFixedCityId,
+                    onSelectOrientationLock = onSelectOrientationLock,
                     onOpenSettings = onOpenSettings,
                 )
             }
