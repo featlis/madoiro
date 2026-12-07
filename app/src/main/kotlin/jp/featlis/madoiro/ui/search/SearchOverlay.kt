@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,25 +101,19 @@ fun SearchOverlay(
     showBackdrop: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
-    var isSettling by remember { mutableStateOf(false) }
+    var inputPulseCounter by remember { mutableIntStateOf(0) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(query, animationsEnabled) {
-        if (animationsEnabled && query.isNotBlank()) {
-            isSettling = true
-            delay(120L)
-            isSettling = false
-        } else {
-            isSettling = false
-        }
+    val searchIndex = remember(apps) {
+        FuzzyAppMatcher.buildIndex(apps)
     }
 
-    val results = remember(query, apps) {
-        FuzzyAppMatcher.search(query = query, apps = apps, includeHidden = false)
+    val results = remember(query, searchIndex) {
+        FuzzyAppMatcher.search(query = query, index = searchIndex, includeHidden = false)
     }
 
     val topMatchKey = results.firstOrNull()?.app?.appKey
@@ -137,8 +132,6 @@ fun SearchOverlay(
 
     val isSearchLightAnimated = allowInfiniteAnimations && palette.lightMotion == LightMotion.DRIFT
     val searchBorderPhaseProvider: () -> Float
-    val loaderWavePhaseProvider: () -> Float
-    val loaderParticlePhaseProvider: () -> Float
     if (isSearchLightAnimated) {
         val searchTransition = rememberInfiniteTransition(label = "madoiro_search_light")
         val borderState = searchTransition.animateFloat(
@@ -150,31 +143,9 @@ fun SearchOverlay(
             ),
             label = "search_input_border_phase",
         )
-        val waveState = searchTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "search_loader_wave_phase",
-        )
-        val particleState = searchTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1_400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "search_loader_particle_phase",
-        )
         searchBorderPhaseProvider = remember(borderState) { { borderState.value } }
-        loaderWavePhaseProvider = remember(waveState) { { waveState.value } }
-        loaderParticlePhaseProvider = remember(particleState) { { particleState.value } }
     } else {
         searchBorderPhaseProvider = remember { { 0.2f } }
-        loaderWavePhaseProvider = remember { { 0f } }
-        loaderParticlePhaseProvider = remember { { 0f } }
     }
 
     val bodyInk = Color(palette.bodyInkArgb)
@@ -274,7 +245,10 @@ fun SearchOverlay(
                     }
                     BasicTextField(
                         value = query,
-                        onValueChange = { query = it },
+                        onValueChange = {
+                            query = it
+                            inputPulseCounter++
+                        },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = bodyInk,
@@ -302,7 +276,10 @@ fun SearchOverlay(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
-                            .clickable(role = Role.Button) { query = "" }
+                            .clickable(role = Role.Button) {
+                                query = ""
+                                inputPulseCounter++
+                            }
                             .semantics { contentDescription = "検索文字を消去" },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -331,9 +308,8 @@ fun SearchOverlay(
             LightWaveLoader(
                 palette = palette,
                 allowInfiniteAnimations = allowInfiniteAnimations,
-                isActive = isLoadingApps || isSettling,
-                externalWavePhaseProvider = loaderWavePhaseProvider,
-                externalParticlePhaseProvider = loaderParticlePhaseProvider,
+                isActive = isLoadingApps,
+                inputPulseCounter = inputPulseCounter,
             )
 
             when {

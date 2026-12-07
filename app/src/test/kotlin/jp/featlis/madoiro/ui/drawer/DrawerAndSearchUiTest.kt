@@ -746,4 +746,31 @@ class DrawerAndSearchUiTest {
 
         assertEquals(0, composeRule.onAllNodesWithText("アプリを非表示にしました").fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `search overlay with animated LightWaveLoader stays smooth on rapid input pulses`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+
+        composeRule.setContent {
+            SearchOverlay(
+                apps = sampleCorpus(),
+                palette = palette,
+                monochromeIcons = false,
+                iconCache = null,
+                iconLoader = null,
+                animationsEnabled = true,
+                allowInfiniteAnimations = true,
+                isLoadingApps = false,
+                onClose = {},
+                onLaunchApp = { _, _ -> },
+                onLongPressApp = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("search_input").performTextInput("ch")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_top_match").assertIsDisplayed()
+        composeRule.onNodeWithText("Chrome").assertIsDisplayed()
+    }
 }

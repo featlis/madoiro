@@ -188,25 +188,100 @@ object BuiltinAliasDictionary {
         "com.termux" to listOf("たーまっくす", "ターミナル", "端末"),
     )
 
+    private val KEY_STRIP_REGEX = Regex("[\\s\\p{P}\\p{S}\\uFE0F\\u200D]+")
+
+    private val NORMALIZED_KANJI_READINGS: Map<String, String> by lazy {
+        buildMap {
+            KANJI_READINGS.forEach { (k, v) ->
+                val exact = normalizeKey(k)
+                put(exact, v)
+                val compact = compactKey(exact)
+                if (compact.isNotEmpty() && compact !in this) {
+                    put(compact, v)
+                }
+            }
+        }
+    }
+
+    private val KANJI_PREFIX_ENTRIES: List<Pair<String, String>> by lazy {
+        NORMALIZED_KANJI_READINGS.entries
+            .sortedByDescending { it.key.length }
+            .map { it.key to it.value }
+    }
+
+    private val NORMALIZED_LABEL_ALIASES: Map<String, List<String>> by lazy {
+        buildMap<String, LinkedHashSet<String>> {
+            LABEL_ALIASES.forEach { (k, vals) ->
+                val exact = normalizeKey(k)
+                getOrPut(exact) { LinkedHashSet() }.addAll(vals)
+                val compact = compactKey(exact)
+                if (compact.isNotEmpty()) {
+                    getOrPut(compact) { LinkedHashSet() }.addAll(vals)
+                }
+            }
+        }.mapValues { it.value.toList() }
+    }
+
+    private val NORMALIZED_CACHE: Map<String, NormalizedForms> by lazy {
+        buildMap {
+            fun cache(s: String) {
+                if (s.isNotEmpty() && s !in this) {
+                    put(s, JapaneseNormalizer.normalize(s))
+                }
+            }
+            KANJI_READINGS.values.forEach(::cache)
+            LABEL_ALIASES.values.flatten().forEach(::cache)
+            PACKAGE_ALIASES.values.flatten().forEach(::cache)
+        }
+    }
+
     fun readingForLabel(label: String): String? {
         val key = normalizeKey(label)
-        return KANJI_READINGS[key]
+        NORMALIZED_KANJI_READINGS[key]?.let { return it }
+        val compact = compactKey(key)
+        return if (compact.isNotEmpty()) NORMALIZED_KANJI_READINGS[compact] else null
+    }
+
+    /**
+     * Longest prefix match in [KANJI_READINGS] after NFKC + symbol/whitespace stripping.
+     */
+    fun longestPrefixReading(label: String): String? {
+        val key = normalizeKey(label)
+        if (key.isEmpty()) return null
+        val compact = compactKey(key)
+        for ((prefix, reading) in KANJI_PREFIX_ENTRIES) {
+            if (key.startsWith(prefix) || (compact.isNotEmpty() && compact.startsWith(prefix))) {
+                return reading
+            }
+        }
+        return null
     }
 
     fun aliasesFor(label: String, packageName: String? = null): List<String> {
         val labelKey = normalizeKey(label)
+        val labelCompact = compactKey(labelKey)
         val pkgKey = packageName?.trim()?.lowercase(Locale.ROOT)
         val combined = LinkedHashSet<String>()
-        LABEL_ALIASES[labelKey]?.let(combined::addAll)
+        NORMALIZED_LABEL_ALIASES[labelKey]?.let(combined::addAll)
+        if (labelCompact.isNotEmpty() && labelCompact != labelKey) {
+            NORMALIZED_LABEL_ALIASES[labelCompact]?.let(combined::addAll)
+        }
         if (pkgKey != null) {
             PACKAGE_ALIASES[pkgKey]?.let(combined::addAll)
         }
-        KANJI_READINGS[labelKey]?.let(combined::add)
+        readingForLabel(label)?.let(combined::add)
         return combined.toList()
     }
 
+    fun normalizedFormFor(text: String): NormalizedForms {
+        return NORMALIZED_CACHE[text] ?: JapaneseNormalizer.normalize(text)
+    }
+
     private fun normalizeKey(text: String): String =
-        Normalizer.normalize(text, Normalizer.Form.NFKC)
+        Normalizer.normalize(Normalizer.normalize(text, Normalizer.Form.NFKC), Normalizer.Form.NFC)
             .lowercase(Locale.ROOT)
             .trim()
+
+    private fun compactKey(normalizedKey: String): String =
+        normalizedKey.replace(KEY_STRIP_REGEX, "")
 }

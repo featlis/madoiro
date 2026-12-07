@@ -34,8 +34,29 @@ class JapaneseNormalizerTest {
         assertEquals("しゃしん", JapaneseNormalizer.romajiToHiragana("shashin"))
         assertEquals("きゃめら", JapaneseNormalizer.romajiToHiragana("kyamera"))
         assertEquals("ん", JapaneseNormalizer.romajiToHiragana("nn"))
+        assertEquals("あんな", JapaneseNormalizer.romajiToHiragana("anna"))
+        assertEquals("かんな", JapaneseNormalizer.romajiToHiragana("kanna"))
         assertEquals("かんじ", JapaneseNormalizer.romajiToHiragana("kanji"))
         assertEquals("こんや", JapaneseNormalizer.romajiToHiragana("kon'ya"))
+        assertEquals("こんや", JapaneseNormalizer.normalize("kon'ya").hiragana)
+        assertEquals("しゃしん", JapaneseNormalizer.romajiToHiragana("shashin"))
+        assertEquals("しんぶん", JapaneseNormalizer.romajiToHiragana("shimbun"))
+        assertEquals("てんぷら", JapaneseNormalizer.romajiToHiragana("tempura"))
+        assertEquals("ちゃゃ", JapaneseNormalizer.romajiToHiragana("chaxya"))
+        assertEquals("っゅ", JapaneseNormalizer.romajiToHiragana("xtulyu"))
+        assertEquals("つづく", JapaneseNormalizer.romajiToHiragana("tsudzuku"))
+        assertEquals("おーた", JapaneseNormalizer.romajiToHiragana("ohta"))
+        assertEquals("おはよ", JapaneseNormalizer.romajiToHiragana("ohayo"))
+    }
+
+    @Test
+    fun `combining dakuten NFC normalization and katakana range boundaries hold`() {
+        val combined = JapaneseNormalizer.normalize("カ\u3099ラス\u3000ハ\u309Aン")
+        assertEquals("がらす", combined.tokens[0].let { JapaneseNormalizer.katakanaToHiragana(it) })
+        assertEquals("ぱん", combined.tokens[1].let { JapaneseNormalizer.katakanaToHiragana(it) })
+
+        // Prolonged sound mark, nakaguro stay untouched by katakanaToHiragana
+        assertEquals("めーる・あぷり", JapaneseNormalizer.katakanaToHiragana("メール・アプリ"))
     }
 
     @Test

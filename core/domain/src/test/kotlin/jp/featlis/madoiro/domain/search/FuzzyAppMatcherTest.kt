@@ -48,12 +48,14 @@ class FuzzyAppMatcherTest {
 
     @Test
     fun `line queries across hiragana katakana halfwidth romaji fullwidth outrank substring app`() {
-        val queries = listOf("らいん", "ライン", "ﾗｲﾝ", "rain", "ＬＩＮＥ", "line")
-        queries.forEach { query ->
+        val labelQueries = listOf("ＬＩＮＥ", "line")
+        val aliasQueries = listOf("らいん", "ライン", "ﾗｲﾝ", "rain")
+        (labelQueries + aliasQueries).forEach { query ->
             val results = FuzzyAppMatcher.search(query, corpus)
             assertTrue("Expected non-empty results for '$query'", results.isNotEmpty())
             assertEquals("Top hit for '$query' should be LINE", "LINE", results.first().app.label)
-            assertEquals("Top hit score for '$query'", 1000, results.first().score)
+            val expectedScore = if (query in labelQueries) 1000 else 985
+            assertEquals("Top hit score for '$query'", expectedScore, results.first().score)
             assertEquals(MatchKind.EXACT, results.first().matchKind)
 
             val other = results.firstOrNull { it.app.label == "〇〇らいん" }
@@ -71,14 +73,14 @@ class FuzzyAppMatcherTest {
         listOf("ゆうちゅうぶ", "ゆーちゅーぶ").forEach { query ->
             val results = FuzzyAppMatcher.search(query, corpus)
             assertEquals("YouTube", results.first().app.label)
-            assertEquals(1000, results.first().score)
+            assertEquals(985, results.first().score)
             assertEquals(MatchKind.EXACT, results.first().matchKind)
         }
 
         listOf("ゆう", "ゆー").forEach { query ->
             val results = FuzzyAppMatcher.search(query, corpus)
             assertEquals("YouTube", results.first().app.label)
-            assertEquals(850, results.first().score)
+            assertEquals(835, results.first().score)
             assertEquals(MatchKind.PREFIX, results.first().matchKind)
         }
     }
@@ -220,5 +222,94 @@ class FuzzyAppMatcherTest {
         assertTrue(FuzzyAppMatcher.search("", corpus).isEmpty())
         assertTrue(FuzzyAppMatcher.search("   ", corpus).isEmpty())
         assertTrue(FuzzyAppMatcher.search("・-_/()[]", corpus).isEmpty())
+    }
+
+    @Test
+    fun `actual label exact match beats alias exact match on tie`() {
+        val competing = listOf(
+            app("com.google.android.apps.maps", "Google Maps"),
+            app("com.example.realmap", "マップ"),
+        )
+        val results = FuzzyAppMatcher.search("まっぷ", competing)
+        assertEquals("マップ", results.first().app.label)
+        assertEquals(1000, results.first().score)
+        assertEquals(985, results[1].score)
+    }
+
+    @Test
+    fun `contracted long vowel match incurs penalty below uncontracted exact`() {
+        val competing = listOf(
+            app("com.example.short", "そ"),
+            app("com.example.long", "そう"),
+        )
+        val results = FuzzyAppMatcher.search("そう", competing)
+        assertEquals("そう", results.first().app.label)
+        assertEquals(1000, results.first().score)
+        val shortHit = results.first { it.app.label == "そ" }
+        assertTrue("Contracted score (${shortHit.score}) must stay below 1000", shortHit.score < 1000)
+    }
+
+    @Test
+    fun `order-independent multi-word query and second-word typo match cleanly`() {
+        val apps = listOf(
+            app("com.google.android.apps.maps", "Google Maps"),
+            app("com.example.studio", "Android Studio"),
+        )
+        val reversed = FuzzyAppMatcher.search("maps google", apps)
+        assertEquals("Google Maps", reversed.first().app.label)
+
+        val secondWordTypo = FuzzyAppMatcher.search("android studo", apps)
+        assertEquals("Android Studio", secondWordTypo.first().app.label)
+    }
+
+    @Test
+    fun `emoji leading label matches word start and prefix cleanly`() {
+        val apps = listOf(
+            app("com.example.rocket", "🚀Rocket"),
+            app("com.example.sub", "MyRocketTool"),
+        )
+        val results = FuzzyAppMatcher.search("roc", apps)
+        assertEquals("🚀Rocket", results.first().app.label)
+        assertTrue(results.first().score >= 850)
+    }
+
+    @Test
+    fun `best subsequence span prefers tighter span`() {
+        val apps = listOf(
+            app("com.example.loose", "a_very_long_b_app"),
+            app("com.example.tight", "zzab"),
+        )
+        val results = FuzzyAppMatcher.search("ab", apps)
+        assertEquals("zzab", results.first().app.label)
+    }
+
+    @Test
+    fun `favorite boost does not override dakuten mismatch against exact non-favorite`() {
+        val apps = listOf(
+            app("com.example.clean", "てれひ", isFavorite = false),
+            app("com.example.voiced", "テレビ", isFavorite = true, favoriteOrder = 0),
+        )
+        val results = FuzzyAppMatcher.search("てれひ", apps)
+        assertEquals("てれひ", results.first().app.label)
+    }
+
+    @Test
+    fun `search index handles 200 apps x 20 keystrokes well under 50ms`() {
+        val largeCorpus = corpus + (1..186).map { idx ->
+            app("com.example.app$idx", "サンプルアプリ_$idx App$idx")
+        }
+        val index = FuzzyAppMatcher.buildIndex(largeCorpus)
+        val queries = listOf(
+            "l", "li", "lin", "line", "g", "go", "goo", "goog", "google m", "google maps",
+            "m", "ma", "map", "maps g", "ま", "まっ", "まっぷ", "さ", "さん", "サンプル",
+        )
+        // Warmup JIT
+        repeat(2) {
+            queries.forEach { FuzzyAppMatcher.search(it, index) }
+        }
+        val startNs = System.nanoTime()
+        queries.forEach { q -> FuzzyAppMatcher.search(q, index) }
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+        assertTrue("Expected < 50ms for 20 indexed searches over 200 apps, got ${elapsedMs}ms", elapsedMs < 50.0)
     }
 }

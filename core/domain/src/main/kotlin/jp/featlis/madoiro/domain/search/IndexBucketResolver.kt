@@ -29,12 +29,29 @@ object IndexBucketResolver {
         'ゎ' to 'わ',
     )
 
-    fun resolveBucket(label: String, readingHint: String? = null): String {
-        val preferredSource = BuiltinAliasDictionary.readingForLabel(label)
-            ?: readingHint?.takeIf { it.isNotBlank() }
-            ?: label
+    private val LEADING_NOISE_REGEX = Regex("^[\\s\\p{P}\\p{S}\\uFE0F\\u200D]+")
 
-        val nfkc = Normalizer.normalize(preferredSource, Normalizer.Form.NFKC).trim()
+    fun resolveBucket(label: String, readingHint: String? = null): String {
+        val nfkcLabel = Normalizer.normalize(Normalizer.normalize(label, Normalizer.Form.NFKC), Normalizer.Form.NFC)
+            .trim()
+            .replace(LEADING_NOISE_REGEX, "")
+        val hintTrimmed = readingHint
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                Normalizer.normalize(Normalizer.normalize(it, Normalizer.Form.NFKC), Normalizer.Form.NFC)
+                    .trim()
+                    .replace(LEADING_NOISE_REGEX, "")
+            }
+            ?.takeIf { it.isNotEmpty() }
+
+        // Precedence: non-empty readingHint > dictionary longest prefix > label head
+        val preferredSource = hintTrimmed
+            ?: BuiltinAliasDictionary.longestPrefixReading(nfkcLabel)
+            ?: nfkcLabel
+
+        val nfkc = Normalizer.normalize(Normalizer.normalize(preferredSource, Normalizer.Form.NFKC), Normalizer.Form.NFC)
+            .trim()
+            .replace(LEADING_NOISE_REGEX, "")
         if (nfkc.isEmpty()) return "#"
 
         val hiragana = JapaneseNormalizer.katakanaToHiragana(nfkc)

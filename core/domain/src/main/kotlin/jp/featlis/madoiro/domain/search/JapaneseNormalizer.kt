@@ -20,12 +20,16 @@ data class NormalizedForms(
  */
 object JapaneseNormalizer {
 
-    private val COMPACT_STRIP_REGEX = Regex("[\\s\\-_/・.()\\[\\]【】!?,:;'\"+*&~`@#$%^=|\\\\<>{}「」『』、。〜]+")
+    private val COMPACT_STRIP_REGEX = Regex("[\\s\\p{P}\\p{S}\\uFE0F\\u200D]+")
     private val TOKEN_SPLIT_REGEX = COMPACT_STRIP_REGEX
+    private val N_APOSTROPHE_REGEX = Regex("n['’](?=[aiueoy]|[^a-z]|$)")
 
     private val ROMAJI_TABLE: Map<String, String> = mapOf(
-        // 3-char Hepburn / Kunrei combos
+        // 3-char / 4-char Hepburn & Kunrei combos
+        "xtsu" to "っ",
+        "ltsu" to "っ",
         "tsu" to "つ",
+        "dzu" to "づ",
         "sha" to "しゃ",
         "shi" to "し",
         "shu" to "しゅ",
@@ -78,10 +82,16 @@ object JapaneseNormalizer {
         "rya" to "りゃ",
         "ryu" to "りゅ",
         "ryo" to "りょ",
+        "xya" to "ゃ",
+        "xyu" to "ゅ",
+        "xyo" to "ょ",
+        "lya" to "ゃ",
+        "lyu" to "ゅ",
+        "lyo" to "ょ",
+        "xwa" to "ゎ",
+        "lwa" to "ゎ",
         "thi" to "てぃ",
         "dhi" to "でぃ",
-        "xtsu" to "っ",
-        "ltsu" to "っ",
         // 2-char combos
         "tu" to "つ",
         "si" to "し",
@@ -138,8 +148,10 @@ object JapaneseNormalizer {
         "a" to "あ", "i" to "い", "u" to "う", "e" to "え", "o" to "お",
     )
 
+    private val LABIAL_CONSONANTS = setOf('b', 'p', 'm')
+
     private val SOKUON_CONSONANTS = setOf(
-        'k', 't', 's', 'p', 'c', 'f', 'g', 'b', 'd', 'z', 'j', 'm', 'r',
+        'k', 't', 's', 'p', 'c', 'f', 'g', 'b', 'd', 'z', 'j', 'r',
     )
 
     private val VOWEL_OR_Y = setOf('a', 'i', 'u', 'e', 'o', 'y')
@@ -168,14 +180,17 @@ object JapaneseNormalizer {
     }
 
     fun normalize(input: String): NormalizedForms {
-        val rawLower = Normalizer.normalize(input, Normalizer.Form.NFKC)
+        val nfkc = Normalizer.normalize(input, Normalizer.Form.NFKC)
+        val rawLower = Normalizer.normalize(nfkc, Normalizer.Form.NFC)
             .lowercase(Locale.ROOT)
             .trim()
-        val tokens = rawLower
+        val rawHatsuonPrepped = rawLower.replace(N_APOSTROPHE_REGEX, "ん")
+        val tokens = rawHatsuonPrepped
             .split(TOKEN_SPLIT_REGEX)
             .filter { it.isNotBlank() }
         val compact = rawLower.replace(COMPACT_STRIP_REGEX, "")
-        val kanaFromKatakana = katakanaToHiragana(compact)
+        val kanaSource = rawHatsuonPrepped.replace(COMPACT_STRIP_REGEX, "")
+        val kanaFromKatakana = katakanaToHiragana(kanaSource)
         val hiragana = romajiToHiragana(kanaFromKatakana)
         val contracted = contractLongVowels(hiragana)
         val dakutenFree = stripDakuten(contracted)
@@ -191,10 +206,14 @@ object JapaneseNormalizer {
 
     fun katakanaToHiragana(input: String): String {
         if (input.isEmpty()) return input
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
+        val normalized = Normalizer.normalize(input, Normalizer.Form.NFC)
+        val sb = StringBuilder(normalized.length)
+        for (ch in normalized) {
             when (ch) {
+                // Only convert standard Katakana block (ァ..ヶ); leave ー, ・, ヽ, ヾ, ヷ..ヺ untouched.
                 in '\u30A1'..'\u30F6' -> sb.append((ch.code - 0x60).toChar())
+                '\u30FD' -> sb.append('\u309D')
+                '\u30FE' -> sb.append('\u309E')
                 else -> sb.append(ch)
             }
         }
@@ -217,12 +236,18 @@ object JapaneseNormalizer {
                 continue
             }
 
-            // Hatsuon: nn, n', or single n before non-vowel/non-y/EOS
+            // Hatsuon: n', nn (+ vowel/y -> ん + 1 step so anna -> あんな), or single n before non-vowel/EOS
             if (ch == 'n') {
                 val next = input.getOrNull(i + 1)
-                if (next == 'n' || next == '\'') {
+                if (next == '\'' || next == '’') {
                     out.append('ん')
                     i += 2
+                    continue
+                }
+                if (next == 'n') {
+                    val afterNext = input.getOrNull(i + 2)
+                    out.append('ん')
+                    i += if (afterNext != null && afterNext in VOWEL_OR_Y) 1 else 2
                     continue
                 }
                 if (next == null || (next !in 'a'..'z') || next !in VOWEL_OR_Y) {
@@ -232,12 +257,30 @@ object JapaneseNormalizer {
                 }
             }
 
-            // Sokuon: doubled non-n consonant (kk, tt, ss, pp, etc.) or tch
             val next = input.getOrNull(i + 1)
+
+            // Syllabic m before labial consonants (b/p/m): shimbun -> しんぶん, tempura -> てんぷら
+            if (ch == 'm' && next != null && next in LABIAL_CONSONANTS) {
+                out.append('ん')
+                i++
+                continue
+            }
+
+            // Sokuon: doubled non-n consonant (kk, tt, ss, pp, etc.) or tch
             if (next != null && ch in SOKUON_CONSONANTS && (next == ch || (ch == 't' && input.startsWith("tch", i)))) {
                 out.append('っ')
                 i++
                 continue
+            }
+
+            // Long vowel 'oh' when h is not starting a ha/hi/hu/he/ho/hy syllable (e.g. ohta -> おーた, ohsaka -> おーさか)
+            if (ch == 'o' && next == 'h') {
+                val afterNext = input.getOrNull(i + 2)
+                if (afterNext == null || afterNext !in 'a'..'z' || afterNext !in VOWEL_OR_Y) {
+                    out.append("おー")
+                    i += 2
+                    continue
+                }
             }
 
             var matched = false
@@ -292,8 +335,10 @@ object JapaneseNormalizer {
 
     fun stripDakuten(input: String): String {
         if (input.isEmpty()) return input
-        val sb = StringBuilder(input.length)
-        for (ch in input) {
+        val nfc = Normalizer.normalize(input, Normalizer.Form.NFC)
+        val sb = StringBuilder(nfc.length)
+        for (ch in nfc) {
+            if (ch == '\u3099' || ch == '\u309A') continue
             sb.append(DAKUTEN_MAP[ch] ?: ch)
         }
         return sb.toString()

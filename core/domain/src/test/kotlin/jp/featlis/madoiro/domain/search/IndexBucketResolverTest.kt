@@ -31,16 +31,25 @@ class IndexBucketResolverTest {
     }
 
     @Test
-    fun `digits symbols and unmapped kanji fall back to hash bucket`() {
+    fun `digits and unmapped kanji fall back to hash bucket while leading symbols and brackets are skipped`() {
         assertEquals("#", IndexBucketResolver.resolveBucket("1Password"))
-        assertEquals("#", IndexBucketResolver.resolveBucket("★お気に入り"))
         assertEquals("#", IndexBucketResolver.resolveBucket("未登録漢字"))
         assertEquals("#", IndexBucketResolver.resolveBucket(""))
+        assertEquals("#", IndexBucketResolver.resolveBucket("★【】"))
+        assertEquals("あ", IndexBucketResolver.resolveBucket("★お気に入り"))
+        assertEquals("B", IndexBucketResolver.resolveBucket("[Beta] Chrome"))
+        assertEquals("C", IndexBucketResolver.resolveBucket("[Chrome]"))
+        assertEquals("さ", IndexBucketResolver.resolveBucket("【設定】公式アプリ"))
+        assertEquals("さ", IndexBucketResolver.resolveBucket("「設定」ガイド"))
     }
 
     @Test
-    fun `readingHint is used when no dictionary reading exists`() {
+    fun `readingHint takes precedence over dictionary prefix and label head`() {
         assertEquals("な", IndexBucketResolver.resolveBucket("謎アプリ", readingHint = "なぞあぷり"))
+        // Even when label matches kanji reading dictionary ("せってい"), non-empty readingHint wins
+        assertEquals("あ", IndexBucketResolver.resolveBucket("設定", readingHint = "おぷしょん"))
+        // Longest dictionary prefix resolves compound kanji titles
+        assertEquals("な", IndexBucketResolver.resolveBucket("乗換案内ガイド"))
     }
 
     @Test
