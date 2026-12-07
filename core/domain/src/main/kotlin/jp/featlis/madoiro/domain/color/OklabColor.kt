@@ -80,6 +80,30 @@ object OklabColor {
         return ArgbColor.argb(a, r, g, b)
     }
 
+    fun liftGlowCore(
+        argb: Int,
+        isLightScene: Boolean,
+        luminanceLift: Double = if (isLightScene) 0.14 else 0.24,
+    ): Int {
+        val lab = argbToOklab(argb)
+        val (shiftA, shiftB) = when {
+            lab.b < -0.025 -> -0.035 to 0.015 // Blue -> Electric Cyan
+            lab.a > 0.025 -> -0.012 to 0.035  // Red/Rose -> Warm Peach
+            else -> (lab.a * 0.10) to (lab.b * 0.10 + 0.015)
+        }
+        val targetL = if (isLightScene) {
+            (lab.l + luminanceLift).coerceIn(0.78, 0.99)
+        } else {
+            (lab.l + luminanceLift).coerceIn(0.68, 0.96)
+        }
+        val lifted = Oklab(
+            l = targetL,
+            a = (lab.a + shiftA).coerceIn(-0.32, 0.32),
+            b = (lab.b + shiftB).coerceIn(-0.32, 0.32),
+        )
+        return oklabToArgb(lifted, ArgbColor.alpha(argb) / 255.0)
+    }
+
     fun lerpOklab(c1: Int, c2: Int, t: Float): Int {
         val clampedT = t.coerceIn(0f, 1f).toDouble()
         if (clampedT <= 0.0) return c1

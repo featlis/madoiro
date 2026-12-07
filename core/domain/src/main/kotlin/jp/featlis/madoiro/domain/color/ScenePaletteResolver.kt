@@ -34,8 +34,14 @@ data class ResolvedScenePalette(
     val lightPathArgb: Int,
     val orbPrimaryArgb: Int,
     val orbSecondaryArgb: Int,
+    val orbPrimaryCoreArgb: Int,
+    val orbSecondaryCoreArgb: Int,
+    val lightPathCoreArgb: Int,
+    val clockGlowCoreArgb: Int,
     val orbClockMaxAlpha: Float,
     val orbSeaMaxAlpha: Float,
+    val glowHaloScale: Float,
+    val glowCoreBoost: Float,
     val scrimArgb: Int,
     val scrimAlpha: Float,
     val textProtectionScrimAlpha: Float,
@@ -166,13 +172,13 @@ object ScenePaletteResolver {
             seaBottom = 0xFF131A2B.toInt(),
             orbPrimary = 0xFF4B67A8.toInt(),
             orbSecondary = 0xFFD68096.toInt(),
-            orbClockMediumAlpha = 0.08f,
-            orbClockStrongAlpha = 0.11f,
+            orbClockMediumAlpha = 0.11f,
+            orbClockStrongAlpha = 0.16f,
             scrim = 0xFF0D1322.toInt(),
             baseScrimAlpha = 0.34f,
             clockGlow = 0xFF5A6BA0.toInt(),
-            clockGlowMediumAlpha = 0.10f,
-            clockGlowStrongAlpha = 0.14f,
+            clockGlowMediumAlpha = 0.14f,
+            clockGlowStrongAlpha = 0.21f,
             clockInk = 0xFFF7F3EA.toInt(),
             cardSurface = 0xFF161E30.toInt(),
             bodyInk = 0xFFF2EFE9.toInt(),
@@ -192,13 +198,13 @@ object ScenePaletteResolver {
             seaBottom = 0xFFB0CAD4.toInt(),
             orbPrimary = 0xFFF2C98A.toInt(),
             orbSecondary = 0xFF9CC6D8.toInt(),
-            orbClockMediumAlpha = 0.12f,
-            orbClockStrongAlpha = 0.16f,
+            orbClockMediumAlpha = 0.18f,
+            orbClockStrongAlpha = 0.25f,
             scrim = 0xFFF6F2E8.toInt(),
             baseScrimAlpha = 0.22f,
             clockGlow = 0xFFFFFDF7.toInt(),
-            clockGlowMediumAlpha = 0.24f,
-            clockGlowStrongAlpha = 0.32f,
+            clockGlowMediumAlpha = 0.32f,
+            clockGlowStrongAlpha = 0.44f,
             clockInk = 0xFF182420.toInt(),
             cardSurface = 0xFFF6F2E8.toInt(),
             bodyInk = 0xFF22302A.toInt(),
@@ -218,13 +224,13 @@ object ScenePaletteResolver {
             seaBottom = 0xFF98BDD4.toInt(),
             orbPrimary = 0xFF7AB6E6.toInt(),
             orbSecondary = 0xFFF2D87A.toInt(),
-            orbClockMediumAlpha = 0.12f,
-            orbClockStrongAlpha = 0.16f,
+            orbClockMediumAlpha = 0.19f,
+            orbClockStrongAlpha = 0.26f,
             scrim = 0xFFF5F8FA.toInt(),
             baseScrimAlpha = 0.24f,
             clockGlow = 0xFFFFFFFF.toInt(),
-            clockGlowMediumAlpha = 0.26f,
-            clockGlowStrongAlpha = 0.35f,
+            clockGlowMediumAlpha = 0.35f,
+            clockGlowStrongAlpha = 0.46f,
             clockInk = 0xFF121E24.toInt(),
             cardSurface = 0xFFF5F8FA.toInt(),
             bodyInk = 0xFF1D2B30.toInt(),
@@ -244,13 +250,13 @@ object ScenePaletteResolver {
             seaBottom = 0xFF161626.toInt(),
             orbPrimary = 0xFFE8945A.toInt(),
             orbSecondary = 0xFFDC7A98.toInt(),
-            orbClockMediumAlpha = 0.08f,
-            orbClockStrongAlpha = 0.11f,
+            orbClockMediumAlpha = 0.10f,
+            orbClockStrongAlpha = 0.14f,
             scrim = 0xFF100F1E.toInt(),
             baseScrimAlpha = 0.38f,
             clockGlow = 0xFFE8945A.toInt(),
-            clockGlowMediumAlpha = 0.09f,
-            clockGlowStrongAlpha = 0.12f,
+            clockGlowMediumAlpha = 0.12f,
+            clockGlowStrongAlpha = 0.17f,
             clockInk = 0xFFFAF4EC.toInt(),
             cardSurface = 0xFF1B192A.toInt(),
             bodyInk = 0xFFF7F1E8.toInt(),
@@ -270,13 +276,13 @@ object ScenePaletteResolver {
             seaBottom = 0xFF0A1019.toInt(),
             orbPrimary = 0xFF4D76B8.toInt(),
             orbSecondary = 0xFF7D63AE.toInt(),
-            orbClockMediumAlpha = 0.10f,
-            orbClockStrongAlpha = 0.14f,
+            orbClockMediumAlpha = 0.14f,
+            orbClockStrongAlpha = 0.19f,
             scrim = 0xFF090F18.toInt(),
             baseScrimAlpha = 0.22f,
             clockGlow = 0xFF4D76B8.toInt(),
-            clockGlowMediumAlpha = 0.12f,
-            clockGlowStrongAlpha = 0.16f,
+            clockGlowMediumAlpha = 0.17f,
+            clockGlowStrongAlpha = 0.24f,
             clockInk = 0xFFF2F4F1.toInt(),
             cardSurface = 0xFF141E28.toInt(),
             bodyInk = 0xFFEEF2EE.toInt(),
@@ -400,23 +406,44 @@ object ScenePaletteResolver {
 
         val rawOrbClockFrom = scaledOrbAlpha(fromSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
         val rawOrbClockTo = scaledOrbAlpha(toSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
-        val rawOrbClockDom = scaledOrbAlpha(domSpec, normalizedSettings.lightIntensity, normalizedSettings.lightMotion)
-        var orbClockMaxAlpha = minOf(lerpFloat(rawOrbClockFrom, rawOrbClockTo, t), rawOrbClockDom)
+        var orbClockMaxAlpha = lerpFloat(rawOrbClockFrom, rawOrbClockTo, t)
 
         val orbSeaMaxAlpha = if (normalizedSettings.lightMotion == LightMotion.OFF) {
             0f
         } else {
             when (normalizedSettings.lightIntensity) {
-                LightIntensity.WEAK -> 0.14f
-                LightIntensity.MEDIUM -> 0.32f
-                LightIntensity.STRONG -> 0.58f
+                LightIntensity.WEAK -> 0.34f
+                LightIntensity.MEDIUM -> 0.62f
+                LightIntensity.STRONG -> 0.88f
             }
+        }
+        val glowHaloScale = when (normalizedSettings.lightIntensity) {
+            LightIntensity.WEAK -> 0.88f
+            LightIntensity.MEDIUM -> 1.20f
+            LightIntensity.STRONG -> 1.56f
+        }
+        val glowCoreBoost = when (normalizedSettings.lightIntensity) {
+            LightIntensity.WEAK -> 0.65f
+            LightIntensity.MEDIUM -> 0.92f
+            LightIntensity.STRONG -> 1.22f
         }
 
         val clockGlowFrom = scaledClockGlowAlpha(fromSpec, normalizedSettings.lightIntensity)
         val clockGlowTo = scaledClockGlowAlpha(toSpec, normalizedSettings.lightIntensity)
-        val clockGlowDom = scaledClockGlowAlpha(domSpec, normalizedSettings.lightIntensity)
-        var clockGlowAlpha = minOf(lerpFloat(clockGlowFrom, clockGlowTo, t), clockGlowDom)
+        var clockGlowAlpha = lerpFloat(clockGlowFrom, clockGlowTo, t)
+
+        val orbPrimaryCore = OklabColor.liftGlowCore(orbPrimary, isLightScene = domSpec.scene.isLight)
+        val orbSecondaryCore = OklabColor.liftGlowCore(orbSecondary, isLightScene = domSpec.scene.isLight)
+        val lightPathCore = OklabColor.liftGlowCore(
+            argb = lightPath,
+            isLightScene = domSpec.scene.isLight,
+            luminanceLift = if (domSpec.scene.isLight) 0.16 else 0.28,
+        )
+        val clockGlowCore = OklabColor.liftGlowCore(
+            argb = effectiveClockGlowColor,
+            isLightScene = domSpec.scene.isLight,
+            luminanceLift = if (domSpec.scene.isLight) 0.12 else 0.22,
+        )
 
         val effectiveBrightness = normalizedSettings.wallpaperBrightness
         val effectiveOverlayOpacity = normalizedSettings.wallpaperOverlayOpacity
@@ -457,21 +484,19 @@ object ScenePaletteResolver {
             BackgroundStyle.WALLPAPER_PHOTO -> domSpec.baseScrimAlpha * effectiveOverlayOpacity
         }
 
-        if (normalizedSettings.lightColorMode != LightColorMode.TIME_SCENE) {
-            val safeCap = solveSafeClockGlowCap(
-                candidateBaseBackgrounds = expandedTextCandidates,
-                scrimArgb = domSpec.scrim,
-                clockInkArgb = domSpec.clockInk,
-                secondaryInkArgb = domSpec.secondaryInk,
-                hintInkArgb = domSpec.hintInk,
-                clockGlowArgb = effectiveClockGlowColor,
-                orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
-                requestedClockGlowAlpha = clockGlowAlpha,
-                requestedOrbClockAlpha = orbClockMaxAlpha,
-            )
-            clockGlowAlpha = safeCap.first
-            orbClockMaxAlpha = safeCap.second
-        }
+        val safeCap = solveSafeClockGlowCap(
+            candidateBaseBackgrounds = expandedTextCandidates,
+            scrimArgb = domSpec.scrim,
+            clockInkArgb = domSpec.clockInk,
+            secondaryInkArgb = domSpec.secondaryInk,
+            hintInkArgb = domSpec.hintInk,
+            clockGlowArgb = effectiveClockGlowColor,
+            orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+            requestedClockGlowAlpha = clockGlowAlpha,
+            requestedOrbClockAlpha = orbClockMaxAlpha,
+        )
+        clockGlowAlpha = safeCap.first
+        orbClockMaxAlpha = safeCap.second
 
         val solvedPrimaryScrim = ContrastGuard.solveMinScrimAlpha(
             candidateBaseBackgrounds = candidateSkyBackgrounds,
@@ -614,8 +639,14 @@ object ScenePaletteResolver {
             lightPathArgb = lightPath,
             orbPrimaryArgb = orbPrimary,
             orbSecondaryArgb = orbSecondary,
+            orbPrimaryCoreArgb = orbPrimaryCore,
+            orbSecondaryCoreArgb = orbSecondaryCore,
+            lightPathCoreArgb = lightPathCore,
+            clockGlowCoreArgb = clockGlowCore,
             orbClockMaxAlpha = orbClockMaxAlpha,
             orbSeaMaxAlpha = orbSeaMaxAlpha,
+            glowHaloScale = glowHaloScale,
+            glowCoreBoost = glowCoreBoost,
             scrimArgb = domSpec.scrim,
             scrimAlpha = scrimAlpha,
             textProtectionScrimAlpha = textProtectionScrimAlpha,
@@ -675,10 +706,16 @@ object ScenePaletteResolver {
         matchedRowLayer1Argb: Int,
         matchedRowLayer2Argb: Int,
     ): Float {
-        val start = baseCardAlpha.coerceIn(0.85f, 0.99f)
+        val start = baseCardAlpha.coerceIn(0.85f, 0.995f)
+        val orbOptions = buildList {
+            add(0 to 0f)
+            if (orbClockAlpha > 0f) {
+                orbCandidatesArgb.forEach { add(it to orbClockAlpha) }
+            }
+        }
         fun cardPasses(alpha: Float): Boolean {
             for (bg in candidateBaseBackgrounds) {
-                for (orb in orbCandidatesArgb) {
+                for ((orb, oa) in orbOptions) {
                     val skyBg = WcagContrast.compositeStack(
                         baseBackgroundArgb = bg,
                         scrimArgb = scrimArgb,
@@ -686,7 +723,7 @@ object ScenePaletteResolver {
                         clockGlowArgb = 0,
                         clockGlowAlpha = 0f,
                         orbArgb = orb,
-                        orbAlpha = orbClockAlpha,
+                        orbAlpha = oa,
                     )
                     val cardBg = ArgbColor.compositeOver(cardSurfaceArgb.withAlpha(alpha), skyBg).opaque()
                     if (WcagContrast.contrastRatio(bodyInkArgb, cardBg) < ContrastGuard.MIN_SECONDARY_CONTRAST ||
@@ -707,7 +744,7 @@ object ScenePaletteResolver {
         }
         if (cardPasses(start)) return start
         var low = start
-        var high = 0.99f
+        var high = 0.995f
         repeat(10) {
             val mid = (low + high) * 0.5f
             if (cardPasses(mid)) high = mid else low = mid
@@ -892,7 +929,7 @@ object ScenePaletteResolver {
     ): Float {
         if (motion == LightMotion.OFF) return 0f
         return when (intensity) {
-            LightIntensity.WEAK -> 0.36f * spec.orbClockMediumAlpha
+            LightIntensity.WEAK -> 0.36f * spec.orbClockStrongAlpha
             LightIntensity.MEDIUM -> spec.orbClockMediumAlpha
             LightIntensity.STRONG -> spec.orbClockStrongAlpha
         }
@@ -903,7 +940,7 @@ object ScenePaletteResolver {
         intensity: LightIntensity,
     ): Float {
         return when (intensity) {
-            LightIntensity.WEAK -> 0.36f * spec.clockGlowMediumAlpha
+            LightIntensity.WEAK -> 0.36f * spec.clockGlowStrongAlpha
             LightIntensity.MEDIUM -> spec.clockGlowMediumAlpha
             LightIntensity.STRONG -> spec.clockGlowStrongAlpha
         }

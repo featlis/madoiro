@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.domain.color.OklabColor
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.LightIntensity
@@ -159,12 +160,22 @@ fun BeppuBayBackdrop(
 
                             val fromWeight = (1f - palette.blendFraction).coerceIn(0f, 1f)
                             val toWeight = palette.blendFraction.coerceIn(0f, 1f)
+                            val celestialBlend = if (palette.isLight) BlendMode.SrcOver else BlendMode.Screen
+                            val celestialCoreColor = Color(
+                                OklabColor.liftGlowCore(
+                                    argb = palette.celestialArgb,
+                                    isLightScene = palette.isLight,
+                                    luminanceLift = if (palette.isLight) 0.12 else 0.22,
+                                ),
+                            )
                             if (palette.blendFromScene == palette.blendToScene || toWeight <= 0.001f) {
                                 drawSceneAtmosphere(
                                     scene = palette.blendFromScene,
                                     alphaWeight = 1f,
                                     horizonY = horizonY,
                                     celestialColor = Color(palette.celestialArgb),
+                                    celestialCoreColor = celestialCoreColor,
+                                    celestialBlend = celestialBlend,
                                     horizonGlowColor = Color(palette.skyHorizonArgb),
                                     cachedMoonPath = nightMoonPath,
                                 )
@@ -175,6 +186,8 @@ fun BeppuBayBackdrop(
                                         alphaWeight = fromWeight,
                                         horizonY = horizonY,
                                         celestialColor = Color(palette.celestialArgb),
+                                        celestialCoreColor = celestialCoreColor,
+                                        celestialBlend = celestialBlend,
                                         horizonGlowColor = Color(palette.skyHorizonArgb),
                                         cachedMoonPath = nightMoonPath,
                                     )
@@ -185,6 +198,8 @@ fun BeppuBayBackdrop(
                                         alphaWeight = toWeight,
                                         horizonY = horizonY,
                                         celestialColor = Color(palette.celestialArgb),
+                                        celestialCoreColor = celestialCoreColor,
+                                        celestialBlend = celestialBlend,
                                         horizonGlowColor = Color(palette.skyHorizonArgb),
                                         cachedMoonPath = nightMoonPath,
                                     )
@@ -262,6 +277,8 @@ private fun DrawScope.drawSceneAtmosphere(
     alphaWeight: Float,
     horizonY: Float,
     celestialColor: Color,
+    celestialCoreColor: Color,
+    celestialBlend: BlendMode,
     horizonGlowColor: Color,
     cachedMoonPath: Path?,
 ) {
@@ -271,17 +288,17 @@ private fun DrawScope.drawSceneAtmosphere(
     when (scene) {
         TimeScene.DAWN -> {
             val center = Offset(width * 0.68f, horizonY - baseRadius * 0.35f)
-            drawSunWithHalo(center, baseRadius * 0.88f, celestialColor, alphaWeight * 0.90f)
+            drawSunWithHalo(center, baseRadius * 0.88f, celestialColor, celestialCoreColor, celestialBlend, alphaWeight * 0.90f)
         }
 
         TimeScene.MORNING -> {
             val center = Offset(width * 0.72f, horizonY * 0.62f)
-            drawSunWithHalo(center, baseRadius * 0.92f, celestialColor, alphaWeight * 0.95f)
+            drawSunWithHalo(center, baseRadius * 0.92f, celestialColor, celestialCoreColor, celestialBlend, alphaWeight * 0.95f)
         }
 
         TimeScene.DAY -> {
             val center = Offset(width * 0.76f, horizonY * 0.34f)
-            drawSunWithHalo(center, baseRadius * 0.85f, celestialColor, alphaWeight * 0.95f)
+            drawSunWithHalo(center, baseRadius * 0.85f, celestialColor, celestialCoreColor, celestialBlend, alphaWeight * 0.95f)
             drawDayClouds(horizonY, alphaWeight)
         }
 
@@ -290,7 +307,7 @@ private fun DrawScope.drawSceneAtmosphere(
             drawRect(
                 brush = Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    1.0f to horizonGlowColor.copy(alpha = 0.34f * alphaWeight),
+                    1.0f to horizonGlowColor.copy(alpha = 0.38f * alphaWeight),
                     startY = horizonY - hazeHeight,
                     endY = horizonY,
                 ),
@@ -298,7 +315,7 @@ private fun DrawScope.drawSceneAtmosphere(
                 size = Size(width, hazeHeight),
             )
             val center = Offset(width * 0.66f, horizonY - baseRadius * 0.30f)
-            drawSunWithHalo(center, baseRadius * 1.05f, celestialColor, alphaWeight * 0.95f)
+            drawSunWithHalo(center, baseRadius * 1.05f, celestialColor, celestialCoreColor, celestialBlend, alphaWeight * 0.95f)
         }
 
         TimeScene.NIGHT -> {
@@ -310,15 +327,25 @@ private fun DrawScope.drawSceneAtmosphere(
                     center = starCenter,
                 )
             }
-            if (cachedMoonPath != null) {
-                drawPath(path = cachedMoonPath, color = celestialColor.copy(alpha = 0.92f * alphaWeight))
-            } else {
-                val moonPath = buildCrescentMoonPath(
-                    center = Offset(width * 0.77f, horizonY * 0.34f),
-                    radius = baseRadius * 0.72f,
-                )
-                drawPath(path = moonPath, color = celestialColor.copy(alpha = 0.92f * alphaWeight))
-            }
+            val moonCenter = Offset(width * 0.77f, horizonY * 0.34f)
+            val moonHaloRadius = baseRadius * 2.6f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.0f to celestialCoreColor.copy(alpha = 0.38f * alphaWeight),
+                    0.48f to celestialColor.copy(alpha = 0.16f * alphaWeight),
+                    1.0f to Color.Transparent,
+                    center = moonCenter,
+                    radius = moonHaloRadius,
+                ),
+                radius = moonHaloRadius,
+                center = moonCenter,
+                blendMode = BlendMode.Screen,
+            )
+            val moonShape = cachedMoonPath ?: buildCrescentMoonPath(
+                center = moonCenter,
+                radius = baseRadius * 0.72f,
+            )
+            drawPath(path = moonShape, color = celestialCoreColor.copy(alpha = 0.96f * alphaWeight))
         }
     }
 }
@@ -326,23 +353,26 @@ private fun DrawScope.drawSceneAtmosphere(
 private fun DrawScope.drawSunWithHalo(
     center: Offset,
     radius: Float,
-    color: Color,
+    haloColor: Color,
+    coreColor: Color,
+    blendMode: BlendMode,
     alpha: Float,
 ) {
-    val haloRadius = radius * 3.4f
+    val haloRadius = radius * 3.8f
     drawCircle(
         brush = Brush.radialGradient(
-            0.0f to color.copy(alpha = 0.42f * alpha),
-            0.45f to color.copy(alpha = 0.16f * alpha),
+            0.0f to haloColor.copy(alpha = 0.48f * alpha),
+            0.42f to haloColor.copy(alpha = 0.20f * alpha),
             1.0f to Color.Transparent,
             center = center,
             radius = haloRadius,
         ),
         radius = haloRadius,
         center = center,
+        blendMode = blendMode,
     )
     drawCircle(
-        color = color.copy(alpha = alpha),
+        color = coreColor.copy(alpha = alpha),
         radius = radius,
         center = center,
     )
@@ -489,32 +519,62 @@ private fun DrawScope.drawLightPath(
     val shimmerCount = 12 + (isEveningWeight * 6f).toInt()
     val maxHalfWidth = width * (0.14f + isEveningWeight * 0.04f) * (0.90f + 0.15f * intensityFactor)
     val centerX = width * (0.68f + isNightWeight * 0.08f)
-    val lightColor = Color(palette.lightPathArgb)
+    val haloColor = Color(palette.lightPathArgb)
+    val coreColor = Color(palette.lightPathCoreArgb)
+    val haloScale = palette.glowHaloScale
+    val coreBoost = palette.glowCoreBoost
+    val pathBlend = if (palette.isLight) BlendMode.SrcOver else BlendMode.Screen
 
     for (i in 0 until shimmerCount) {
         val progress = i.toFloat() / shimmerCount.toFloat()
         val y = horizonY + 8.dp.toPx() + seaHeight * pathDepthFraction * (progress * progress * 0.65f + progress * 0.35f)
-        val waveShift = sin(phaseRadians + progress * 4.2f) * width * 0.025f
-        val shimmerPulse = 0.72f + 0.28f * sin(phaseRadians * 2f - progress * 5.0f)
-        val halfW = maxHalfWidth * (1f - progress * 0.68f) * (if (i % 2 == 0) 1f else 0.72f)
-        val alpha = ((0.34f - progress * 0.24f) * (0.85f + isEveningWeight * 0.25f) * intensityFactor * shimmerPulse)
-            .coerceIn(0f, 0.85f)
-        val strokeWidth = (2.8f - progress * 1.3f).dp.toPx()
+        val waveShift = sin(phaseRadians + progress * 4.2f) * width * 0.036f
+        val shimmerPulse = 0.74f + 0.26f * sin(phaseRadians * 2f - progress * 5.0f)
+        val halfW = maxHalfWidth * haloScale * (1f - progress * 0.65f) * (if (i % 2 == 0) 1f else 0.75f)
+        val baseAlpha = ((0.38f - progress * 0.24f) * (0.85f + isEveningWeight * 0.25f) * intensityFactor * shimmerPulse)
+        val haloAlpha = (baseAlpha * 0.76f).coerceIn(0f, 0.88f)
+        val coreAlpha = (baseAlpha * coreBoost * 0.92f).coerceIn(0f, 0.96f)
+        val haloStroke = (5.2f - progress * 2.2f).dp.toPx() * haloScale
+        val coreStroke = (2.2f - progress * 0.9f).dp.toPx()
         val cx = centerX + waveShift
+        val startX = cx - halfW
+        val endX = cx + halfW
 
+        // Outer diffused halo wave
         drawLine(
             brush = Brush.horizontalGradient(
                 0.0f to Color.Transparent,
-                0.35f to lightColor.copy(alpha = alpha),
-                0.65f to lightColor.copy(alpha = alpha),
+                0.30f to haloColor.copy(alpha = haloAlpha * 0.72f),
+                0.55f to haloColor.copy(alpha = haloAlpha),
                 1.0f to Color.Transparent,
-                startX = cx - halfW,
-                endX = cx + halfW,
+                startX = startX,
+                endX = endX,
             ),
-            start = Offset(cx - halfW, y),
-            end = Offset(cx + halfW, y),
-            strokeWidth = strokeWidth,
+            start = Offset(startX, y),
+            end = Offset(endX, y),
+            strokeWidth = haloStroke,
             cap = StrokeCap.Round,
+            blendMode = pathBlend,
+        )
+
+        // Sharp luminous head fading through diffusing tail
+        val headOffset = 0.5f + 0.26f * sin(phaseRadians + progress * 2.4f)
+        val sharpStop = headOffset.coerceIn(0.28f, 0.78f)
+        drawLine(
+            brush = Brush.horizontalGradient(
+                0.0f to Color.Transparent,
+                (sharpStop - 0.16f).coerceAtLeast(0.05f) to haloColor.copy(alpha = coreAlpha * 0.35f),
+                sharpStop to coreColor.copy(alpha = coreAlpha),
+                (sharpStop + 0.16f).coerceAtMost(0.95f) to haloColor.copy(alpha = coreAlpha * 0.35f),
+                1.0f to Color.Transparent,
+                startX = startX,
+                endX = endX,
+            ),
+            start = Offset(startX, y),
+            end = Offset(endX, y),
+            strokeWidth = coreStroke,
+            cap = StrokeCap.Round,
+            blendMode = pathBlend,
         )
     }
 }

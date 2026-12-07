@@ -434,6 +434,10 @@ class ScenePaletteContrastTest {
                 minute,
                 AppearanceSettings(lightIntensity = LightIntensity.WEAK),
             )
+            val medium = ScenePaletteResolver.resolve(
+                minute,
+                AppearanceSettings(lightIntensity = LightIntensity.MEDIUM),
+            )
             val strong = ScenePaletteResolver.resolve(
                 minute,
                 AppearanceSettings(lightIntensity = LightIntensity.STRONG),
@@ -446,6 +450,17 @@ class ScenePaletteContrastTest {
                 "clockGlowAlpha STRONG(${strong.clockGlowAlpha}) >= 2.5x WEAK(${weak.clockGlowAlpha}) for $scene",
                 strong.clockGlowAlpha >= weak.clockGlowAlpha * 2.5f,
             )
+            assertTrue(
+                "glowHaloScale WEAK < MEDIUM < STRONG for $scene",
+                weak.glowHaloScale < medium.glowHaloScale && medium.glowHaloScale < strong.glowHaloScale,
+            )
+            assertTrue(
+                "glowCoreBoost WEAK < MEDIUM < STRONG for $scene",
+                weak.glowCoreBoost < medium.glowCoreBoost && medium.glowCoreBoost < strong.glowCoreBoost,
+            )
+            val coreLab = OklabColor.argbToOklab(medium.lightPathCoreArgb)
+            val baseLab = OklabColor.argbToOklab(medium.lightPathArgb)
+            assertTrue("Expected bright core luminance >= base for $scene", coreLab.l >= baseLab.l - 0.001)
         }
 
         // BEPPU_BAY is completely unaffected by wallpaperBrightness and wallpaperOverlayOpacity
@@ -584,6 +599,37 @@ class ScenePaletteContrastTest {
         assertEquals(0.50f, resolved.wallpaperOverlayOpacity, 0.0001f)
         assertTrue(resolved.scrimAlpha.isFinite() && resolved.scrimAlpha <= 0.55f)
         assertTrue(resolved.cardAlpha.isFinite() && resolved.cardAlpha in 0.85f..0.99f)
+    }
+
+    @Test
+    fun `boundary transitions interpolate clockGlowAlpha and orbClockMaxAlpha smoothly without midpoint dip`() {
+        val settings = AppearanceSettings(
+            sceneMode = SceneMode.AUTO,
+            lightIntensity = LightIntensity.MEDIUM,
+            backgroundStyle = BackgroundStyle.BEPPU_BAY,
+        )
+        for (boundary in boundaries) {
+            val prevMinute = boundary - 15
+            val midMinute = boundary
+            val nextMinute = boundary + 15
+            val pFrom = ScenePaletteResolver.resolve(prevMinute, settings)
+            val pMid = ScenePaletteResolver.resolve(midMinute, settings)
+            val pTo = ScenePaletteResolver.resolve(nextMinute, settings)
+
+            val minGlow = minOf(pFrom.clockGlowAlpha, pTo.clockGlowAlpha) - 0.001f
+            val maxGlow = maxOf(pFrom.clockGlowAlpha, pTo.clockGlowAlpha) + 0.001f
+            assertTrue(
+                "Boundary $boundary midpoint clockGlowAlpha=${pMid.clockGlowAlpha} dropped/jumped outside [$minGlow, $maxGlow]",
+                pMid.clockGlowAlpha in minGlow..maxGlow,
+            )
+
+            val minOrb = minOf(pFrom.orbClockMaxAlpha, pTo.orbClockMaxAlpha) - 0.001f
+            val maxOrb = maxOf(pFrom.orbClockMaxAlpha, pTo.orbClockMaxAlpha) + 0.001f
+            assertTrue(
+                "Boundary $boundary midpoint orbClockMaxAlpha=${pMid.orbClockMaxAlpha} dropped/jumped outside [$minOrb, $maxOrb]",
+                pMid.orbClockMaxAlpha in minOrb..maxOrb,
+            )
+        }
     }
 
     private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)

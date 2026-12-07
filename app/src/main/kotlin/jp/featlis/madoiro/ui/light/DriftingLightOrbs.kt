@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
@@ -50,17 +51,23 @@ fun DriftingLightOrbs(
         remember { { 0.14f } }
     }
 
-    val primaryColor = Color(palette.orbPrimaryArgb)
-    val secondaryColor = Color(palette.orbSecondaryArgb)
+    val primaryHaloColor = Color(palette.orbPrimaryArgb)
+    val secondaryHaloColor = Color(palette.orbSecondaryArgb)
+    val primaryCoreColor = Color(palette.orbPrimaryCoreArgb)
+    val secondaryCoreColor = Color(palette.orbSecondaryCoreArgb)
     val spectrumColors = remember(palette.lightSpectrumArgb) {
         palette.lightSpectrumArgb.map { Color(it) }
     }
-    val horizonColor = spectrumColors.getOrElse(2) { primaryColor }
-    val seaAccentColor = spectrumColors.lastOrNull() ?: secondaryColor
+    val horizonHaloColor = spectrumColors.getOrElse(2) { primaryHaloColor }
+    val seaAccentHaloColor = spectrumColors.lastOrNull() ?: secondaryHaloColor
+    val horizonCoreColor = Color(palette.lightPathCoreArgb)
     val clockAlpha = palette.orbClockMaxAlpha * nonAmbientLightAlpha
     val seaAlpha = palette.orbSeaMaxAlpha * nonAmbientLightAlpha
+    val haloScale = palette.glowHaloScale
+    val coreBoost = palette.glowCoreBoost
+    val orbBlendMode = if (palette.isLight) BlendMode.SrcOver else BlendMode.Screen
 
-    // Draw-phase multi-stop soft radial gradients (no expensive full-screen blur offscreen buffers).
+    // Draw-phase 2-layer Core+Halo radial gradients (no full-screen blur buffers).
     Canvas(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -75,63 +82,114 @@ fun DriftingLightOrbs(
         val p4 = ((rawPhase * 1.15f + 0.22f) * 2.0 * PI).toFloat()
         val baseDim = minOf(w, h)
 
-        // Orb 1: Upper sky / clock zone (strictly clamped to orbClockMaxAlpha)
+        // Orb 1: Upper sky / clock zone (bounded by ContrastGuard orbClockMaxAlpha)
         if (clockAlpha > 0f) {
             val c1 = Offset(
-                x = w * (0.28f + 0.12f * cos(p1)),
-                y = h * (0.18f + 0.08f * sin(p1)),
+                x = w * (0.28f + 0.19f * cos(p1)),
+                y = h * (0.18f + 0.12f * sin(p1)),
             )
-            val r1 = baseDim * 0.44f * (1f + 0.08f * sin(p2))
-            drawSoftOrb(c1, r1, primaryColor, clockAlpha)
+            val r1 = baseDim * 0.44f * haloScale * (1f + 0.09f * sin(p2))
+            drawTwoLayerOrb(
+                center = c1,
+                haloRadius = r1,
+                haloColor = primaryHaloColor,
+                coreColor = primaryCoreColor,
+                haloAlpha = (clockAlpha * 0.62f).coerceIn(0f, 0.90f),
+                coreAlpha = (clockAlpha * 0.56f).coerceIn(0f, 0.90f),
+                blendMode = orbBlendMode,
+            )
         }
 
-        // Orb 2: Mid-upper transition zone (strictly clamped to orbClockMaxAlpha)
+        // Orb 2: Mid-upper transition zone (bounded by ContrastGuard orbClockMaxAlpha)
         if (clockAlpha > 0f) {
             val c2 = Offset(
-                x = w * (0.76f + 0.14f * sin(p2)),
-                y = h * (0.31f + 0.09f * cos(p2)),
+                x = w * (0.72f + 0.21f * sin(p2)),
+                y = h * (0.30f + 0.13f * cos(p2)),
             )
-            val r2 = baseDim * 0.38f * (1f + 0.07f * cos(p1))
-            drawSoftOrb(c2, r2, secondaryColor, clockAlpha)
+            val r2 = baseDim * 0.38f * haloScale * (1f + 0.08f * cos(p1))
+            drawTwoLayerOrb(
+                center = c2,
+                haloRadius = r2,
+                haloColor = secondaryHaloColor,
+                coreColor = secondaryCoreColor,
+                haloAlpha = (clockAlpha * 0.62f).coerceIn(0f, 0.90f),
+                coreAlpha = (clockAlpha * 0.56f).coerceIn(0f, 0.90f),
+                blendMode = orbBlendMode,
+            )
         }
 
-        // Orb 3: Horizon zone (rich sea-region glow scaled strongly by LightIntensity)
+        // Orb 3: Horizon zone (rich 2-layer Core+Halo scaled by LightIntensity)
         if (seaAlpha > 0f) {
             val c3 = Offset(
-                x = w * (0.56f + 0.16f * cos(p3)),
-                y = h * (0.62f + 0.11f * sin(p3)),
+                x = w * (0.54f + 0.22f * cos(p3)),
+                y = h * (0.62f + 0.14f * sin(p3)),
             )
-            val r3 = baseDim * 0.50f * (1f + 0.08f * sin(p3))
-            drawSoftOrb(c3, r3, horizonColor, seaAlpha)
+            val r3 = baseDim * 0.48f * haloScale * (1f + 0.09f * sin(p3))
+            drawTwoLayerOrb(
+                center = c3,
+                haloRadius = r3,
+                haloColor = horizonHaloColor,
+                coreColor = horizonCoreColor,
+                haloAlpha = (seaAlpha * 0.72f).coerceIn(0f, 0.92f),
+                coreAlpha = (seaAlpha * coreBoost * 0.78f).coerceIn(0f, 0.95f),
+                blendMode = orbBlendMode,
+            )
 
             // Orb 4: Lower sea shimmer depth orb
             val c4 = Offset(
-                x = w * (0.32f + 0.13f * sin(p4)),
-                y = h * (0.80f + 0.09f * cos(p4)),
+                x = w * (0.34f + 0.20f * sin(p4)),
+                y = h * (0.78f + 0.13f * cos(p4)),
             )
-            val r4 = baseDim * 0.42f * (1f + 0.06f * cos(p4))
-            drawSoftOrb(c4, r4, seaAccentColor, seaAlpha * 0.78f)
+            val r4 = baseDim * 0.42f * haloScale * (1f + 0.07f * cos(p4))
+            drawTwoLayerOrb(
+                center = c4,
+                haloRadius = r4,
+                haloColor = seaAccentHaloColor,
+                coreColor = secondaryCoreColor,
+                haloAlpha = (seaAlpha * 0.60f).coerceIn(0f, 0.88f),
+                coreAlpha = (seaAlpha * coreBoost * 0.65f).coerceIn(0f, 0.90f),
+                blendMode = orbBlendMode,
+            )
         }
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSoftOrb(
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTwoLayerOrb(
     center: Offset,
-    radius: Float,
-    color: Color,
-    peakAlpha: Float,
+    haloRadius: Float,
+    haloColor: Color,
+    coreColor: Color,
+    haloAlpha: Float,
+    coreAlpha: Float,
+    blendMode: BlendMode,
 ) {
+    // Layer 1: Wide diffused bloom halo
     drawCircle(
         brush = Brush.radialGradient(
-            0.0f to color.copy(alpha = peakAlpha),
-            0.28f to color.copy(alpha = peakAlpha * 0.65f),
-            0.55f to color.copy(alpha = peakAlpha * 0.28f),
-            0.80f to color.copy(alpha = peakAlpha * 0.08f),
+            0.0f to haloColor.copy(alpha = haloAlpha),
+            0.34f to haloColor.copy(alpha = haloAlpha * 0.56f),
+            0.66f to haloColor.copy(alpha = haloAlpha * 0.20f),
             1.0f to Color.Transparent,
             center = center,
-            radius = radius,
+            radius = haloRadius,
         ),
-        radius = radius,
+        radius = haloRadius,
         center = center,
+        blendMode = blendMode,
+    )
+    // Layer 2: Luminous hue-shifted core
+    val coreRadius = (haloRadius * 0.44f).coerceAtLeast(1f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            0.0f to coreColor.copy(alpha = coreAlpha),
+            0.40f to coreColor.copy(alpha = coreAlpha * 0.52f),
+            0.78f to coreColor.copy(alpha = coreAlpha * 0.12f),
+            1.0f to Color.Transparent,
+            center = center,
+            radius = coreRadius,
+        ),
+        radius = coreRadius,
+        center = center,
+        blendMode = blendMode,
     )
 }

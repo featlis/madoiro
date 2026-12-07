@@ -1,5 +1,9 @@
 package jp.featlis.madoiro.ui.light
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createComposeRule
 import jp.featlis.madoiro.domain.model.LightMotion
 import org.junit.Assert.assertEquals
@@ -10,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -97,5 +102,44 @@ class HomeLightPhaseControllerTest {
         assertEquals(0.5f, phases.clockGlowBreath(), 0.0001f)
         assertEquals(0.35f, phases.horizonShimmerPhase(), 0.0001f)
         assertEquals(0.2f, phases.searchBorderPhase(), 0.0001f)
+    }
+
+    @Test
+    fun `rememberHomeLightPhases retains paused phase offset and resumes continuously without jump`() {
+        composeRule.mainClock.autoAdvance = false
+        var isActive by mutableStateOf(true)
+        var captured: HomeLightPhases? = null
+        composeRule.setContent {
+            captured = rememberHomeLightPhases(isActive = isActive)
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(2_000L)
+        val advancedOrb = captured!!.orbPhase()
+        assertTrue("Expected orbPhase($advancedOrb) to advance past initial 0.14f", advancedOrb > 0.20f)
+
+        composeRule.runOnUiThread { isActive = false }
+        Snapshot.sendApplyNotifications()
+        ShadowLooper.idleMainLooper()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertFalse("Expected isAnimated=false while paused", captured!!.isAnimated)
+        val orbAtPause = captured!!.orbPhase()
+        assertTrue("Expected paused phase($orbAtPause) not reset to 0f", orbAtPause >= advancedOrb)
+
+        composeRule.mainClock.advanceTimeBy(2_000L)
+        assertEquals("Expected zero advance while inactive", orbAtPause, captured!!.orbPhase(), 0.0001f)
+
+        composeRule.runOnUiThread { isActive = true }
+        Snapshot.sendApplyNotifications()
+        ShadowLooper.idleMainLooper()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertTrue("Expected isAnimated=true after resume", captured!!.isAnimated)
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        val orbAfterResume = captured!!.orbPhase()
+        assertTrue(
+            "Expected continuous resume ($orbAfterResume > $orbAtPause)",
+            orbAfterResume > orbAtPause && orbAfterResume < orbAtPause + 0.20f,
+        )
     }
 }
