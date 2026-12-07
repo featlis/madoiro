@@ -29,8 +29,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +88,7 @@ fun FavoritesSection(
     onReorderFavorites: (List<AppKey>) -> Unit,
     onExitReorderMode: () -> Unit,
     modifier: Modifier = Modifier,
+    onReorderDragStateChanged: (Boolean) -> Unit = {},
 ) {
     if (favorites.isEmpty()) {
         EmptyFavoritesGuideCard(
@@ -108,7 +111,7 @@ fun FavoritesSection(
         modifier = modifier
             .fillMaxWidth()
             .alpha(nonAmbientUiAlpha),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (isReorderMode) {
             Surface(
@@ -145,53 +148,64 @@ fun FavoritesSection(
         }
 
         val currentFavorites by rememberUpdatedState(favorites)
+        val latestOnReorderFavorites by rememberUpdatedState(onReorderFavorites)
+        val latestOnReorderDragStateChanged by rememberUpdatedState(onReorderDragStateChanged)
         favorites.forEachIndexed { index, app ->
-            FavoriteAppRow(
-                app = app,
-                index = index,
-                totalCount = favorites.size,
-                palette = palette,
-                monochromeIcons = monochromeIcons,
-                iconCache = iconCache,
-                iconLoader = iconLoader,
-                haptics = haptics,
-                isAmbient = isAmbient,
-                animationsEnabled = animationsEnabled,
-                isReorderMode = isReorderMode,
-                cardColor = cardColor,
-                borderColor = secondaryInk.copy(alpha = 0.22f),
-                onLaunch = { bounds -> onLaunchApp(app, bounds) },
-                onLongPress = { onLongPressApp(app) },
-                onMoveUp = {
-                    if (index > 0) {
-                        val keys = currentFavorites.map { it.appKey }.toMutableList()
-                        val moved = keys.removeAt(index)
-                        keys.add(index - 1, moved)
-                        onReorderFavorites(keys)
-                    }
-                },
-                onMoveDown = {
-                    if (index < currentFavorites.lastIndex) {
-                        val keys = currentFavorites.map { it.appKey }.toMutableList()
-                        val moved = keys.removeAt(index)
-                        keys.add(index + 1, moved)
-                        onReorderFavorites(keys)
-                    }
-                },
-                onDragStep = { stepDelta ->
-                    val list = currentFavorites
-                    val idx = list.indexOfFirst { it.appKey == app.appKey }
-                    if (idx != -1) {
-                        val target = (idx + stepDelta).coerceIn(0, list.lastIndex)
-                        if (target != idx) {
+            key(app.appKey) {
+                FavoriteAppRow(
+                    app = app,
+                    index = index,
+                    totalCount = favorites.size,
+                    palette = palette,
+                    monochromeIcons = monochromeIcons,
+                    iconCache = iconCache,
+                    iconLoader = iconLoader,
+                    haptics = haptics,
+                    isAmbient = isAmbient,
+                    animationsEnabled = animationsEnabled,
+                    isReorderMode = isReorderMode,
+                    cardColor = cardColor,
+                    borderColor = secondaryInk.copy(alpha = 0.22f),
+                    onLaunch = { bounds -> onLaunchApp(app, bounds) },
+                    onLongPress = { onLongPressApp(app) },
+                    onMoveUp = {
+                        val list = currentFavorites
+                        val idx = list.indexOfFirst { it.appKey == app.appKey }
+                        if (idx > 0) {
                             val keys = list.map { it.appKey }.toMutableList()
                             val moved = keys.removeAt(idx)
-                            keys.add(target, moved)
-                            onReorderFavorites(keys)
+                            keys.add(idx - 1, moved)
+                            latestOnReorderFavorites(keys)
                         }
-                    }
-                },
-            )
+                    },
+                    onMoveDown = {
+                        val list = currentFavorites
+                        val idx = list.indexOfFirst { it.appKey == app.appKey }
+                        if (idx in 0 until list.lastIndex) {
+                            val keys = list.map { it.appKey }.toMutableList()
+                            val moved = keys.removeAt(idx)
+                            keys.add(idx + 1, moved)
+                            latestOnReorderFavorites(keys)
+                        }
+                    },
+                    onDragStep = { stepDelta ->
+                        val list = currentFavorites
+                        val idx = list.indexOfFirst { it.appKey == app.appKey }
+                        if (idx != -1) {
+                            val target = (idx + stepDelta).coerceIn(0, list.lastIndex)
+                            if (target != idx) {
+                                val keys = list.map { it.appKey }.toMutableList()
+                                val moved = keys.removeAt(idx)
+                                keys.add(target, moved)
+                                latestOnReorderFavorites(keys)
+                            }
+                        }
+                    },
+                    onReorderDragStateChanged = { dragging ->
+                        latestOnReorderDragStateChanged(dragging)
+                    },
+                )
+            }
         }
     }
 }
@@ -217,6 +231,7 @@ private fun FavoriteAppRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDragStep: (Int) -> Unit,
+    onReorderDragStateChanged: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner)
     val bodyInk = Color(palette.bodyInkArgb)
@@ -250,8 +265,16 @@ private fun FavoriteAppRow(
     }
 
     val density = LocalDensity.current
-    val rowHeightPx = with(density) { 64.dp.toPx() }
+    val rowHeightPx = with(density) { 58.dp.toPx() }
     var dragAccumulatedPx by remember { mutableFloatStateOf(0f) }
+    val latestOnDragStep by rememberUpdatedState(onDragStep)
+    val latestOnReorderDragStateChanged by rememberUpdatedState(onReorderDragStateChanged)
+
+    DisposableEffect(app.appKey, isReorderMode) {
+        onDispose {
+            latestOnReorderDragStateChanged(false)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -304,7 +327,7 @@ private fun FavoriteAppRow(
             .semantics {
                 if (isAmbient) disabled()
             }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -350,18 +373,27 @@ private fun FavoriteAppRow(
                         .size(48.dp)
                         .pointerInput(app.appKey) {
                             detectVerticalDragGestures(
-                                onDragStart = { dragAccumulatedPx = 0f },
-                                onDragEnd = { dragAccumulatedPx = 0f },
-                                onDragCancel = { dragAccumulatedPx = 0f },
+                                onDragStart = {
+                                    dragAccumulatedPx = 0f
+                                    latestOnReorderDragStateChanged(true)
+                                },
+                                onDragEnd = {
+                                    dragAccumulatedPx = 0f
+                                    latestOnReorderDragStateChanged(false)
+                                },
+                                onDragCancel = {
+                                    dragAccumulatedPx = 0f
+                                    latestOnReorderDragStateChanged(false)
+                                },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
                                     dragAccumulatedPx += dragAmount
                                     if (dragAccumulatedPx >= rowHeightPx) {
                                         dragAccumulatedPx -= rowHeightPx
-                                        onDragStep(1)
+                                        latestOnDragStep(1)
                                     } else if (dragAccumulatedPx <= -rowHeightPx) {
                                         dragAccumulatedPx += rowHeightPx
-                                        onDragStep(-1)
+                                        latestOnDragStep(-1)
                                     }
                                 },
                             )
@@ -460,8 +492,8 @@ fun EmptyFavoritesGuideCard(
             ),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = "よく使うアプリをここに置けます",

@@ -7,7 +7,9 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -240,9 +242,9 @@ class AccessibilityAuditTest {
             }
         }
 
-        composeRule.onNodeWithText("閉じる")
+        assertEquals(0, composeRule.onAllNodesWithText("閉じる").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("detail_sheet_drag_handle")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("今日の残りの予定").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("天気の詳細").performScrollTo().assertIsDisplayed()

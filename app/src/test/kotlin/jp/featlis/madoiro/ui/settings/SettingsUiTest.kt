@@ -357,7 +357,7 @@ class SettingsUiTest {
             )
         }
 
-        composeRule.onNodeWithText("お気に入り管理（0/8）").performScrollTo().performClick()
+        composeRule.onNodeWithText("お気に入り管理（0/12）").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(SettingsSubScreen.FAVORITES_MANAGER, subScreen)
 

@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.data.db.AppStateRepository
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
@@ -53,6 +54,7 @@ fun FavoritesManagerScreen(
     onReorderFavorites: (List<AppKey>) -> Unit,
     onToggleFavorite: (AppEntry) -> Unit,
     modifier: Modifier = Modifier,
+    maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -69,7 +71,7 @@ fun FavoritesManagerScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${favoriteApps.size} / 8 件",
+                text = "${favoriteApps.size} / $maxFavorites 件",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
                 color = bodyInk,

@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -14,15 +15,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,15 +33,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
@@ -64,12 +84,65 @@ fun NextStepDetailSheet(
     onRefreshWeather: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    revealProgress: Float = 1f,
 ) {
     val cardBg = Color(palette.cardSurfaceArgb)
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
     val scrimInteraction = remember { MutableInteractionSource() }
     val sheetBgInteraction = remember { MutableInteractionSource() }
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    val dismissThresholdPx = with(density) { 64.dp.toPx() }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    var dragDismissOffsetY by remember { mutableFloatStateOf(0f) }
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+
+    val clampedReveal = revealProgress.coerceIn(0f, 1f)
+    val closeConnection = remember(dismissThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && dragDismissOffsetY < 0f && available.y > 0f) {
+                    val consumed = available.y.coerceAtMost(-dragDismissOffsetY)
+                    dragDismissOffsetY += consumed
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0f) {
+                    val atBottom = scrollState.value >= scrollState.maxValue
+                    if (atBottom) {
+                        dragDismissOffsetY = (dragDismissOffsetY + available.y).coerceAtMost(0f)
+                        return Offset(0f, available.y)
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (dragDismissOffsetY <= -dismissThresholdPx ||
+                    (dragDismissOffsetY < -12f && available.y < -1200f)
+                ) {
+                    dragDismissOffsetY = 0f
+                    latestOnDismiss()
+                    return available
+                }
+                dragDismissOffsetY = 0f
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                dragDismissOffsetY = 0f
+                return Velocity.Zero
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
@@ -81,7 +154,7 @@ fun NextStepDetailSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = 0.45f * clampedReveal))
                 .clickable(
                     interactionSource = scrimInteraction,
                     indication = null,
@@ -90,16 +163,22 @@ fun NextStepDetailSheet(
         )
 
         val sheetShape = RoundedCornerShape(
-            topStart = MadoiroShapeTokens.OuterCorner,
-            topEnd = MadoiroShapeTokens.OuterCorner,
+            bottomStart = MadoiroShapeTokens.OuterCorner,
+            bottomEnd = MadoiroShapeTokens.OuterCorner,
         )
 
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .widthIn(max = maxSheetWidth)
                 .heightIn(max = maxSheetHeight)
+                .onSizeChanged { sheetHeightPx = it.height }
+                .graphicsLayer {
+                    val heightPx = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else size.height
+                    translationY = -(1f - clampedReveal) * heightPx + dragDismissOffsetY
+                }
+                .clip(sheetShape)
                 .background(color = cardBg, shape = sheetShape)
                 .border(
                     width = 1.dp,
@@ -120,21 +199,14 @@ fun NextStepDetailSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
+                        .statusBarsPadding()
                         .padding(horizontal = 20.dp),
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BottomSheetDefaults.DragHandle(color = secondaryInk.copy(alpha = 0.4f))
-                    }
-
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(top = 12.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.Start,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -143,23 +215,15 @@ fun NextStepDetailSheet(
                             fontWeight = FontWeight.Medium,
                             color = bodyInk,
                         )
-                        TextButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = "閉じる",
-                                fontWeight = FontWeight.Medium,
-                                color = Color(palette.accentArgb),
-                            )
-                        }
                     }
 
                     Column(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(bottom = 20.dp),
+                            .nestedScroll(closeConnection)
+                            .verticalScroll(scrollState)
+                            .padding(bottom = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (isLandscapeWide) {
@@ -219,6 +283,46 @@ fun NextStepDetailSheet(
                                 zoneId = zoneId,
                             )
                         }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("detail_sheet_drag_handle")
+                            .clickable(
+                                role = Role.Button,
+                                onClick = onDismiss,
+                            )
+                            .pointerInput(dismissThresholdPx) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (dragDismissOffsetY <= -dismissThresholdPx) {
+                                            dragDismissOffsetY = 0f
+                                            latestOnDismiss()
+                                        } else {
+                                            dragDismissOffsetY = 0f
+                                        }
+                                    },
+                                    onDragCancel = { dragDismissOffsetY = 0f },
+                                    onVerticalDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragDismissOffsetY = (dragDismissOffsetY + dragAmount).coerceAtMost(0f)
+                                    },
+                                )
+                            }
+                            .semantics {
+                                contentDescription = "予定と天気シートを閉じる"
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(secondaryInk.copy(alpha = 0.42f)),
+                        )
                     }
                 }
             }

@@ -117,6 +117,10 @@ fun DrawerOverlay(
     onLaunchApp: (AppEntry, Rect?) -> Unit,
     onLongPressApp: (AppEntry) -> Unit,
     modifier: Modifier = Modifier,
+    showInternalIndexBar: Boolean = true,
+    externalScrubBucket: String? = null,
+    externalScrubRevision: Int = 0,
+    showBackdrop: Boolean = true,
 ) {
     val filteredApps = remember(apps, filter) {
         val visible = apps.filter { !it.isHidden }
@@ -203,6 +207,20 @@ fun DrawerOverlay(
         }
     }
 
+    LaunchedEffect(externalScrubBucket, externalScrubRevision, viewMode, filter, bucketIndexMap) {
+        val scrubBucket = externalScrubBucket
+        if (scrubBucket != null && filter == AppFilter.ALL) {
+            val targetIndex = bucketIndexMap[scrubBucket]
+            if (targetIndex != null) {
+                if (viewMode == DrawerViewMode.LIST) {
+                    listState.scrollToItem(targetIndex)
+                } else {
+                    gridState.scrollToItem(targetIndex)
+                }
+            }
+        }
+    }
+
     val density = LocalDensity.current
     val closeThresholdPx = with(density) { 72.dp.toPx() }
     var overscrollPullPx by remember { mutableFloatStateOf(0f) }
@@ -252,14 +270,16 @@ fun DrawerOverlay(
         val isLandscape = maxWidth > maxHeight
         val gridColumns = if (isLandscape) 6 else 4
 
-        BeppuBayBackdrop(
-            palette = palette,
-            horizonYRatio = if (isLandscape) 0.46f else 0.42f,
-        )
+        if (showBackdrop) {
+            BeppuBayBackdrop(
+                palette = palette,
+                horizonYRatio = if (isLandscape) 0.46f else 0.42f,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(palette.scrimArgb).copy(alpha = 0.36f))
+                .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.36f else 0.50f))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
@@ -534,7 +554,7 @@ fun DrawerOverlay(
                     }
                 }
 
-                if (filter == AppFilter.ALL && activeBuckets.isNotEmpty()) {
+                if (showInternalIndexBar && filter == AppFilter.ALL && activeBuckets.isNotEmpty()) {
                     AlphabetIndexBar(
                         activeBuckets = activeBuckets,
                         palette = palette,

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +63,7 @@ fun AlphabetIndexBar(
     isTouchExplorationEnabled: Boolean,
     onSelectBucket: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onScrubActiveChanged: (Boolean) -> Unit = {},
 ) {
     if (activeBuckets.isEmpty()) return
 
@@ -83,6 +86,9 @@ fun AlphabetIndexBar(
     }
 
     var scrubbedBucket by remember { mutableStateOf<String?>(null) }
+    val latestBuckets by rememberUpdatedState(activeBuckets)
+    val latestOnSelectBucket by rememberUpdatedState(onSelectBucket)
+    val latestOnScrubActiveChanged by rememberUpdatedState(onScrubActiveChanged)
     val density = LocalDensity.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val exclusionBandHeightPx = with(density) { 200.dp.toPx() }
@@ -92,7 +98,7 @@ fun AlphabetIndexBar(
             .fillMaxHeight()
             .padding(end = rightInset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val currentBubble = scrubbedBucket
         if (currentBubble != null) {
@@ -104,8 +110,9 @@ fun AlphabetIndexBar(
 
         BoxWithConstraints(
             modifier = Modifier
-                .width(28.dp)
+                .width(48.dp)
                 .fillMaxHeight()
+                .testTag("alphabet_index_bar")
                 .systemGestureExclusion { coords ->
                     val h = coords.size.height.toFloat()
                     val band = exclusionBandHeightPx.coerceAtMost(h)
@@ -117,7 +124,7 @@ fun AlphabetIndexBar(
                         bottom = top + band,
                     )
                 }
-                .pointerInput(activeBuckets) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val startPos = down.position
@@ -126,62 +133,66 @@ fun AlphabetIndexBar(
                         var lastBucket: String? = null
 
                         fun bucketAtY(y: Float): String {
+                            val currentBuckets = latestBuckets
                             val heightPx = size.height.coerceAtLeast(1)
                             val fraction = (y / heightPx.toFloat()).coerceIn(0f, 0.9999f)
-                            val idx = (fraction * activeBuckets.size).toInt()
-                                .coerceIn(0, activeBuckets.lastIndex)
-                            return activeBuckets[idx]
+                            val idx = (fraction * currentBuckets.size).toInt()
+                                .coerceIn(0, currentBuckets.lastIndex)
+                            return currentBuckets[idx]
                         }
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                                ?: event.changes.firstOrNull()
-                                ?: break
+                        latestOnScrubActiveChanged(true)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
 
-                            if (!change.pressed) {
-                                if (scrubbing) {
-                                    haptics?.indexCommit()
-                                } else if (!decided) {
-                                    val tappedBucket = bucketAtY(change.position.y)
-                                    haptics?.indexCommit()
-                                    onSelectBucket(tappedBucket)
+                                if (!change.pressed) {
+                                    if (scrubbing) {
+                                        change.consume()
+                                        haptics?.indexCommit()
+                                    } else if (!decided) {
+                                        change.consume()
+                                        val tappedBucket = bucketAtY(change.position.y)
+                                        haptics?.indexCommit()
+                                        latestOnSelectBucket(tappedBucket)
+                                    }
+                                    break
                                 }
-                                scrubbedBucket = null
-                                break
-                            }
 
-                            val dx = change.position.x - startPos.x
-                            val dy = change.position.y - startPos.y
+                                val dx = change.position.x - startPos.x
+                                val dy = change.position.y - startPos.y
 
-                            if (!decided) {
-                                val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
-                                if (movedEnough) {
-                                    if (abs(dx) > abs(dy) * 1.5f) {
-                                        // Yield to Android horizontal back-edge gesture.
-                                        scrubbedBucket = null
+                                if (!decided) {
+                                    if (dx < -touchSlop && abs(dx) > abs(dy) * 1.5f) {
+                                        // Yield only on an explicit leftward swipe away from the right edge.
                                         break
-                                    } else {
+                                    } else if (abs(dy) > touchSlop * 0.4f) {
                                         decided = true
                                         scrubbing = true
                                     }
                                 }
-                            }
 
-                            if (scrubbing) {
-                                change.consume()
-                                val bucket = bucketAtY(change.position.y)
-                                if (bucket != lastBucket) {
-                                    lastBucket = bucket
-                                    scrubbedBucket = bucket
-                                    haptics?.indexTick()
-                                    onSelectBucket(bucket)
+                                if (scrubbing) {
+                                    change.consume()
+                                    val bucket = bucketAtY(change.position.y)
+                                    if (bucket != lastBucket) {
+                                        lastBucket = bucket
+                                        scrubbedBucket = bucket
+                                        haptics?.indexTick()
+                                        latestOnSelectBucket(bucket)
+                                    }
                                 }
                             }
+                        } finally {
+                            scrubbedBucket = null
+                            latestOnScrubActiveChanged(false)
                         }
                     }
                 },
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.CenterEnd,
         ) {
             val isCompactHeight = maxHeight < 420.dp
             val displayedBuckets = remember(activeBuckets, isCompactHeight) {
@@ -196,7 +207,9 @@ fun AlphabetIndexBar(
             }
 
             Column(
-                modifier = Modifier.fillMaxHeight(),
+                modifier = Modifier
+                    .width(24.dp)
+                    .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

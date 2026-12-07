@@ -1,10 +1,18 @@
 package jp.featlis.madoiro.ui.home
 
 import android.graphics.Rect
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,9 +39,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -42,19 +48,29 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -64,12 +80,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.data.db.AppStateRepository
 import jp.featlis.madoiro.data.haptics.MadoiroHaptics
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.icon.IconCacheMetrics
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
+import jp.featlis.madoiro.domain.home.FavoritesCapacityCalculator
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
@@ -111,6 +129,8 @@ import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import jp.featlis.madoiro.ui.theme.MadoiroTheme
 import jp.featlis.madoiro.ui.theme.MadoiroTypographyTokens
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -147,6 +167,7 @@ fun HomeScreen(
     favoriteApps: List<AppEntry> = emptyList(),
     allApps: List<AppEntry> = emptyList(),
     hiddenApps: List<AppEntry> = emptyList(),
+    maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
     iconCache: AppIconCache? = null,
     iconLoader: AppIconLoader? = null,
     haptics: MadoiroHaptics? = null,
@@ -237,6 +258,8 @@ fun HomeScreen(
         .asPaddingValues()
         .calculateTopPadding()
     val density = LocalDensity.current
+    val touchSlopPx = LocalViewConfiguration.current.touchSlop
+    val scope = rememberCoroutineScope()
 
     val activeBuckets = remember(allApps) {
         val present = allApps.asSequence()
@@ -253,6 +276,67 @@ fun HomeScreen(
         isFavoritesPickerOpen ||
         isNextStepDetailOpen ||
         actionSheetApp != null
+
+    var isReorderDragging by remember { mutableStateOf(false) }
+    var isIndexScrubbing by remember { mutableStateOf(false) }
+    var externalScrubBucket by remember { mutableStateOf<String?>(null) }
+    var externalScrubRevision by remember { mutableIntStateOf(0) }
+    var isGestureDraggingDrawer by remember { mutableStateOf(false) }
+    var isGestureDraggingDetail by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isReorderMode) {
+        if (!isReorderMode) {
+            isReorderDragging = false
+        }
+    }
+    LaunchedEffect(isDrawerOpen) {
+        if (!isDrawerOpen) {
+            externalScrubBucket = null
+        }
+    }
+
+    val drawerProgress = remember { Animatable(if (isDrawerOpen) 1f else 0f) }
+    val detailProgress = remember { Animatable(if (isNextStepDetailOpen) 1f else 0f) }
+
+    LaunchedEffect(isDrawerOpen, animationsEnabled) {
+        if (!isGestureDraggingDrawer) {
+            val target = if (isDrawerOpen) 1f else 0f
+            if (animationsEnabled) {
+                drawerProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 200, easing = MadoiroMotionEasing),
+                )
+            } else {
+                drawerProgress.snapTo(target)
+            }
+        }
+    }
+    LaunchedEffect(isNextStepDetailOpen, animationsEnabled) {
+        if (!isGestureDraggingDetail) {
+            val target = if (isNextStepDetailOpen) 1f else 0f
+            if (animationsEnabled) {
+                detailProgress.animateTo(
+                    targetValue = target,
+                    animationSpec = tween(durationMillis = 200, easing = MadoiroMotionEasing),
+                )
+            } else {
+                detailProgress.snapTo(target)
+            }
+        }
+    }
+
+    val isHomeSwipeBlocked = hasActiveOverlay ||
+        isReorderMode ||
+        isReorderDragging ||
+        isIndexScrubbing ||
+        ambientController.isInteractionBlocked()
+    val latestHomeSwipeBlocked by rememberUpdatedState(isHomeSwipeBlocked)
+    val latestSwipeDownAction by rememberUpdatedState(contextSettings.swipeDownAction)
+    val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
+    val latestOnOpenDrawer by rememberUpdatedState(onOpenDrawer)
+    val latestOnOpenNextStepDetail by rememberUpdatedState(onOpenNextStepDetail)
+    val latestOnOpenSearch by rememberUpdatedState(onOpenSearch)
+    val hasIndexBuckets = activeBuckets.isNotEmpty()
 
     MadoiroTheme(palette = palette) {
         BoxWithConstraints(
@@ -275,57 +359,163 @@ fun HomeScreen(
                     }
                 }
                 .pointerInput(
-                    hasActiveOverlay,
-                    ambientController,
                     navBarBottomPadding,
                     statusBarTopPadding,
-                    contextSettings.swipeDownAction,
+                    gestureRightPadding,
+                    hasIndexBuckets,
                 ) {
                     val bottomExclusionPx = with(density) { (48.dp + navBarBottomPadding).toPx() }
                     val topExclusionPx = with(density) { (48.dp + statusBarTopPadding).toPx() }
-                    val swipeThresholdPx = with(density) { 48.dp.toPx() }
+                    val rightEdgeExclusionPx = if (hasIndexBuckets) {
+                        with(density) { (gestureRightPadding + 20.dp + 48.dp).toPx() }
+                    } else {
+                        0f
+                    }
+                    val startSlopPx = maxOf(touchSlopPx, with(density) { 24.dp.toPx() })
+                    val searchTriggerPx = with(density) { 96.dp.toPx() }
+                    val velocityCommitTapPx = with(density) { 72.dp.toPx() }
+                    val commitVelocityPxPerSec = with(density) { 1200.dp.toPx() }
+
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        if (hasActiveOverlay || ambientController.isInteractionBlocked()) return@awaitEachGesture
+                        if (latestHomeSwipeBlocked || down.isConsumed) return@awaitEachGesture
+                        if (rightEdgeExclusionPx > 0f && down.position.x > size.width - rightEdgeExclusionPx) {
+                            return@awaitEachGesture
+                        }
 
                         val allowUp = down.position.y < size.height - bottomExclusionPx
                         val allowDown = down.position.y > topExclusionPx
                         if (!allowUp && !allowDown) return@awaitEachGesture
 
-                        var triggered = false
-                        while (!triggered) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                                ?: event.changes.firstOrNull()
-                                ?: break
-                            if (!change.pressed) break
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (allowUp && dy < -swipeThresholdPx && abs(dy) > abs(dx) * 1.2f) {
-                                change.consume()
-                                triggered = true
-                                onOpenDrawer(null)
-                            } else if (allowDown && dy > swipeThresholdPx && abs(dy) > abs(dx) * 1.2f) {
-                                when (contextSettings.swipeDownAction) {
+                        val velocityTracker = VelocityTracker().apply {
+                            addPosition(down.uptimeMillis, down.position)
+                        }
+                        var dragDirection = 0
+                        var lastDy = 0f
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+
+                                if (change.isConsumed || latestHomeSwipeBlocked) {
+                                    break
+                                }
+
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                if (!change.pressed) {
+                                    break
+                                }
+
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                lastDy = dy
+
+                                if (dragDirection == 0) {
+                                    if (abs(dx) > startSlopPx && abs(dx) > abs(dy) * 1.1f) {
+                                        break
+                                    }
+                                    if (abs(dy) > startSlopPx && abs(dy) > abs(dx) * 1.35f) {
+                                        if (dy < 0f && allowUp) {
+                                            dragDirection = -1
+                                            isGestureDraggingDrawer = true
+                                        } else if (
+                                            dy > 0f &&
+                                            allowDown &&
+                                            latestSwipeDownAction != SwipeDownAction.DISABLED
+                                        ) {
+                                            dragDirection = 1
+                                            if (latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL) {
+                                                isGestureDraggingDetail = true
+                                            }
+                                        } else {
+                                            break
+                                        }
+                                    }
+                                }
+
+                                if (dragDirection == -1) {
+                                    change.consume()
+                                    val travelPx = (size.height * 0.42f).coerceIn(
+                                        with(density) { 220.dp.toPx() },
+                                        with(density) { 360.dp.toPx() },
+                                    )
+                                    val progress = (((-dy) - startSlopPx) / travelPx).coerceIn(0f, 1f)
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        drawerProgress.snapTo(progress)
+                                    }
+                                } else if (dragDirection == 1 &&
+                                    latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL
+                                ) {
+                                    change.consume()
+                                    val travelPx = (size.height * 0.42f).coerceIn(
+                                        with(density) { 220.dp.toPx() },
+                                        with(density) { 360.dp.toPx() },
+                                    )
+                                    val progress = ((dy - startSlopPx) / travelPx).coerceIn(0f, 1f)
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        detailProgress.snapTo(progress)
+                                    }
+                                }
+                            }
+                        } finally {
+                            val velY = velocityTracker.calculateVelocity().y
+                            val cancelSpec = tween<Float>(durationMillis = 200, easing = MadoiroMotionEasing)
+                            if (dragDirection == -1) {
+                                val committed = drawerProgress.value >= 0.30f ||
+                                    (velY < -commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                isGestureDraggingDrawer = false
+                                if (committed) {
+                                    latestOnOpenDrawer(null)
+                                } else {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        if (latestAnimationsEnabled) {
+                                            drawerProgress.animateTo(0f, cancelSpec)
+                                        } else {
+                                            drawerProgress.snapTo(0f)
+                                        }
+                                    }
+                                }
+                            } else if (dragDirection == 1) {
+                                when (latestSwipeDownAction) {
                                     SwipeDownAction.NEXT_STEP_DETAIL -> {
-                                        change.consume()
-                                        triggered = true
-                                        onOpenNextStepDetail()
+                                        val committed = detailProgress.value >= 0.30f ||
+                                            (velY > commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                        isGestureDraggingDetail = false
+                                        if (committed) {
+                                            latestOnOpenNextStepDetail()
+                                        } else {
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                if (latestAnimationsEnabled) {
+                                                    detailProgress.animateTo(0f, cancelSpec)
+                                                } else {
+                                                    detailProgress.snapTo(0f)
+                                                }
+                                            }
+                                        }
                                     }
                                     SwipeDownAction.SEARCH -> {
-                                        change.consume()
-                                        triggered = true
-                                        onOpenSearch()
+                                        val committed = lastDy >= searchTriggerPx ||
+                                            (velY > commitVelocityPxPerSec && lastDy >= velocityCommitTapPx)
+                                        if (committed) {
+                                            latestOnOpenSearch()
+                                        }
                                     }
                                     SwipeDownAction.DISABLED -> Unit
                                 }
                             }
+                            isGestureDraggingDrawer = false
+                            isGestureDraggingDetail = false
                         }
                     }
                 },
         ) {
             val isLandscape = maxWidth > maxHeight
             val availableHeight = maxHeight
+            val containerHeightPx = with(density) { maxHeight.toPx() }
             val horizonYRatio by animateFloatAsState(
                 targetValue = if (isLandscape) 0.46f else 0.42f,
                 animationSpec = if (animationsEnabled) {
@@ -381,6 +571,15 @@ fun HomeScreen(
                 } else {
                     snap()
                 },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = drawerProgress.value
+                        val scale = 1f - 0.03f * p
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - 0.25f * p
+                    },
                 label = "home_orientation_crossfade",
             ) { landscape ->
                 if (landscape) {
@@ -436,6 +635,7 @@ fun HomeScreen(
                         },
                         onReorderFavorites = onReorderFavorites,
                         onExitReorderMode = onExitReorderMode,
+                        onReorderDragStateChanged = { isReorderDragging = it },
                     )
                 } else {
                     PortraitHomeLayout(
@@ -489,11 +689,59 @@ fun HomeScreen(
                         },
                         onReorderFavorites = onReorderFavorites,
                         onExitReorderMode = onExitReorderMode,
+                        onReorderDragStateChanged = { isReorderDragging = it },
                     )
                 }
             }
 
-            if (!ambientController.isAmbient && !hasActiveOverlay && activeBuckets.isNotEmpty()) {
+            if (isDrawerOpen || drawerProgress.value > 0.001f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationY = (1f - drawerProgress.value) * containerHeightPx
+                        },
+                ) {
+                    DrawerOverlay(
+                        apps = allApps,
+                        palette = palette,
+                        viewMode = appearanceSettings.drawerViewMode,
+                        filter = drawerFilter,
+                        monochromeIcons = appearanceSettings.monochromeIcons,
+                        iconCache = iconCache,
+                        iconLoader = iconLoader,
+                        haptics = haptics,
+                        animationsEnabled = animationsEnabled,
+                        isTouchExplorationEnabled = motionEnvironment.isTouchExplorationEnabled,
+                        initialBucket = drawerInitialBucket,
+                        onClose = onCloseDrawer,
+                        onOpenSearch = onOpenSearch,
+                        onOpenControlSheet = {
+                            tuneAction()
+                        },
+                        onChangeViewMode = onSelectDrawerViewMode,
+                        onChangeFilter = onSelectDrawerFilter,
+                        onLaunchApp = onLaunchApp,
+                        onLongPressApp = onLongPressApp,
+                        showInternalIndexBar = false,
+                        externalScrubBucket = externalScrubBucket,
+                        externalScrubRevision = externalScrubRevision,
+                        showBackdrop = false,
+                    )
+                }
+            }
+
+            val showPersistentIndexBar = !ambientController.isAmbient &&
+                !isSearchOpen &&
+                !isSettingsOpen &&
+                !isControlSheetOpen &&
+                !isFavoritesPickerOpen &&
+                !isNextStepDetailOpen &&
+                actionSheetApp == null &&
+                !isReorderMode &&
+                (!isDrawerOpen || drawerFilter == AppFilter.ALL) &&
+                activeBuckets.isNotEmpty()
+            if (showPersistentIndexBar) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -507,40 +755,35 @@ fun HomeScreen(
                         isTouchExplorationEnabled = motionEnvironment.isTouchExplorationEnabled,
                         onSelectBucket = { bucket ->
                             if (!ambientController.isInteractionBlocked()) {
-                                onOpenDrawer(bucket)
+                                externalScrubBucket = bucket
+                                externalScrubRevision++
+                                if (!isDrawerOpen) {
+                                    onOpenDrawer(bucket)
+                                }
                             }
+                        },
+                        onScrubActiveChanged = { scrubbing ->
+                            isIndexScrubbing = scrubbing
                         },
                         modifier = Modifier.align(Alignment.CenterEnd),
                     )
                 }
             }
 
-            if (isDrawerOpen) {
-                DrawerOverlay(
-                    apps = allApps,
-                    palette = palette,
-                    viewMode = appearanceSettings.drawerViewMode,
-                    filter = drawerFilter,
-                    monochromeIcons = appearanceSettings.monochromeIcons,
-                    iconCache = iconCache,
-                    iconLoader = iconLoader,
-                    haptics = haptics,
-                    animationsEnabled = animationsEnabled,
-                    isTouchExplorationEnabled = motionEnvironment.isTouchExplorationEnabled,
-                    initialBucket = drawerInitialBucket,
-                    onClose = onCloseDrawer,
-                    onOpenSearch = onOpenSearch,
-                    onOpenControlSheet = {
-                        tuneAction()
-                    },
-                    onChangeViewMode = onSelectDrawerViewMode,
-                    onChangeFilter = onSelectDrawerFilter,
-                    onLaunchApp = onLaunchApp,
-                    onLongPressApp = onLongPressApp,
-                )
-            }
-
-            if (isSearchOpen) {
+            AnimatedVisibility(
+                visible = isSearchOpen,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(180, easing = MadoiroMotionEasing)) +
+                        slideInVertically(tween(200, easing = MadoiroMotionEasing)) { it / 16 }
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing))
+                } else {
+                    ExitTransition.None
+                },
+            ) {
                 SearchOverlay(
                     apps = allApps,
                     palette = palette,
@@ -552,10 +795,23 @@ fun HomeScreen(
                     onClose = onCloseSearch,
                     onLaunchApp = onLaunchApp,
                     onLongPressApp = onLongPressApp,
+                    showBackdrop = false,
                 )
             }
 
-            if (isSettingsOpen) {
+            AnimatedVisibility(
+                visible = isSettingsOpen,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(200, easing = MadoiroMotionEasing))
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing))
+                } else {
+                    ExitTransition.None
+                },
+            ) {
                 SettingsScreen(
                     palette = palette,
                     formattedTime = formattedTime,
@@ -598,10 +854,26 @@ fun HomeScreen(
                     onLaunchSampleApp = onLaunchSampleApp,
                     onOpenSafeMode = onOpenSafeMode,
                     onTriggerTestCrash = onTriggerTestCrash,
+                    maxFavorites = maxFavorites,
+                    showBackdrop = false,
                 )
             }
 
-            if (isControlSheetOpen) {
+            AnimatedVisibility(
+                visible = isControlSheetOpen,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(180, easing = MadoiroMotionEasing)) +
+                        slideInVertically(tween(220, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing)) +
+                        slideOutVertically(tween(180, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    ExitTransition.None
+                },
+            ) {
                 HomeControlSheet(
                     palette = palette,
                     formattedTime = formattedTime,
@@ -639,7 +911,7 @@ fun HomeScreen(
                 )
             }
 
-            if (isNextStepDetailOpen) {
+            if (isNextStepDetailOpen || detailProgress.value > 0.001f) {
                 NextStepDetailSheet(
                     palette = palette,
                     nowMillis = nowMillis,
@@ -650,10 +922,25 @@ fun HomeScreen(
                     onRefreshWeather = onRefreshWeather,
                     onRequestCalendarPermission = onRequestCalendarPermission,
                     zoneId = zoneId,
+                    revealProgress = detailProgress.value,
                 )
             }
 
-            if (isFavoritesPickerOpen) {
+            AnimatedVisibility(
+                visible = isFavoritesPickerOpen,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(180, easing = MadoiroMotionEasing)) +
+                        slideInVertically(tween(220, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing)) +
+                        slideOutVertically(tween(180, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    ExitTransition.None
+                },
+            ) {
                 FavoritesPickerSheet(
                     apps = allApps,
                     initialSelectedKeys = favoriteApps.map { it.appKey },
@@ -666,39 +953,60 @@ fun HomeScreen(
                         onSaveFavorites(keys)
                         onCloseFavoritesPicker()
                     },
+                    maxFavorites = maxFavorites,
                 )
             }
 
+            var lastRenderedActionApp by remember { mutableStateOf(actionSheetApp) }
             if (actionSheetApp != null) {
-                AppActionBottomSheet(
-                    app = actionSheetApp,
-                    palette = palette,
-                    monochromeIcons = appearanceSettings.monochromeIcons,
-                    iconCache = iconCache,
-                    iconLoader = iconLoader,
-                    animationsEnabled = animationsEnabled,
-                    onDismiss = onDismissActionSheet,
-                    onToggleFavorite = {
-                        onToggleFavorite(actionSheetApp)
-                        onDismissActionSheet()
-                    },
-                    onEnterReorderMode = {
-                        onDismissActionSheet()
-                        onEnterReorderMode()
-                    },
-                    onHideApp = {
-                        onHideApp(actionSheetApp)
-                        onDismissActionSheet()
-                    },
-                    onOpenAppInfo = {
-                        onOpenAppInfo(actionSheetApp)
-                        onDismissActionSheet()
-                    },
-                    onRequestUninstall = {
-                        onRequestUninstall(actionSheetApp)
-                        onDismissActionSheet()
-                    },
-                )
+                lastRenderedActionApp = actionSheetApp
+            }
+            AnimatedVisibility(
+                visible = actionSheetApp != null,
+                enter = if (animationsEnabled) {
+                    fadeIn(tween(180, easing = MadoiroMotionEasing)) +
+                        slideInVertically(tween(200, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (animationsEnabled) {
+                    fadeOut(tween(180, easing = MadoiroMotionEasing)) +
+                        slideOutVertically(tween(180, easing = MadoiroMotionEasing)) { it / 8 }
+                } else {
+                    ExitTransition.None
+                },
+            ) {
+                lastRenderedActionApp?.let { targetApp ->
+                    AppActionBottomSheet(
+                        app = targetApp,
+                        palette = palette,
+                        monochromeIcons = appearanceSettings.monochromeIcons,
+                        iconCache = iconCache,
+                        iconLoader = iconLoader,
+                        animationsEnabled = animationsEnabled,
+                        onDismiss = onDismissActionSheet,
+                        onToggleFavorite = {
+                            onToggleFavorite(targetApp)
+                            onDismissActionSheet()
+                        },
+                        onEnterReorderMode = {
+                            onDismissActionSheet()
+                            onEnterReorderMode()
+                        },
+                        onHideApp = {
+                            onHideApp(targetApp)
+                            onDismissActionSheet()
+                        },
+                        onOpenAppInfo = {
+                            onOpenAppInfo(targetApp)
+                            onDismissActionSheet()
+                        },
+                        onRequestUninstall = {
+                            onRequestUninstall(targetApp)
+                            onDismissActionSheet()
+                        },
+                    )
+                }
             }
 
             if (snackbarHostState != null) {
@@ -771,6 +1079,7 @@ private fun PortraitHomeLayout(
     onLongPressApp: (AppEntry) -> Unit,
     onReorderFavorites: (List<AppKey>) -> Unit,
     onExitReorderMode: () -> Unit,
+    onReorderDragStateChanged: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -812,6 +1121,9 @@ private fun PortraitHomeLayout(
             isAmbient = isAmbient,
             allowInfiniteAnimations = allowInfiniteAnimations,
             sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("horizon_light_ribbon"),
         )
 
         Spacer(modifier = Modifier.height(2.dp))
@@ -824,20 +1136,35 @@ private fun PortraitHomeLayout(
             onClick = onOpenNextStepDetail,
         )
 
-        Box(
+        val fontScale = LocalDensity.current.fontScale
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(top = 12.dp),
+            contentAlignment = Alignment.BottomStart,
         ) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            val visibleCount = remember(maxHeight, fontScale, isReorderMode, favoriteApps.size) {
+                if (favoriteApps.isEmpty()) {
+                    0
+                } else {
+                    FavoritesCapacityCalculator.computeVisibleCount(
+                        availableHeightDp = maxHeight.value,
+                        fontScale = fontScale,
+                        isReorderMode = isReorderMode,
+                    )
+                }
+            }
+            val displayedFavorites = remember(favoriteApps, visibleCount) {
+                if (favoriteApps.isEmpty()) {
+                    emptyList()
+                } else {
+                    favoriteApps.take(visibleCount)
+                }
+            }
+            if (favoriteApps.isEmpty() || visibleCount > 0) {
                 FavoritesSection(
-                    favorites = favoriteApps,
+                    favorites = displayedFavorites,
                     palette = palette,
                     monochromeIcons = monochromeIcons,
                     iconCache = iconCache,
@@ -852,6 +1179,7 @@ private fun PortraitHomeLayout(
                     onLongPressApp = onLongPressApp,
                     onReorderFavorites = onReorderFavorites,
                     onExitReorderMode = onExitReorderMode,
+                    onReorderDragStateChanged = onReorderDragStateChanged,
                 )
             }
         }
@@ -897,6 +1225,7 @@ private fun LandscapeHomeLayout(
     onLongPressApp: (AppEntry) -> Unit,
     onReorderFavorites: (List<AppKey>) -> Unit,
     onExitReorderMode: () -> Unit,
+    onReorderDragStateChanged: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -908,7 +1237,8 @@ private fun LandscapeHomeLayout(
         Column(
             modifier = Modifier
                 .weight(0.54f)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .testTag("landscape_left_pane"),
             verticalArrangement = Arrangement.Center,
         ) {
             ClockAndDateBlock(
@@ -922,6 +1252,7 @@ private fun LandscapeHomeLayout(
                 zoneId = zoneId,
                 isAmbient = isAmbient,
                 onWeatherClick = onOpenNextStepDetail,
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -931,6 +1262,9 @@ private fun LandscapeHomeLayout(
                 isAmbient = isAmbient,
                 allowInfiniteAnimations = allowInfiniteAnimations,
                 sunDotFraction = nextStepInfo?.sunDotFraction ?: 0.12f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("horizon_light_ribbon"),
             )
 
             Spacer(modifier = Modifier.height(2.dp))
@@ -963,19 +1297,34 @@ private fun LandscapeHomeLayout(
                 )
             }
 
-            Box(
+            val fontScale = LocalDensity.current.fontScale
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                contentAlignment = Alignment.BottomStart,
             ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                val visibleCount = remember(maxHeight, fontScale, isReorderMode, favoriteApps.size) {
+                    if (favoriteApps.isEmpty()) {
+                        0
+                    } else {
+                        FavoritesCapacityCalculator.computeVisibleCount(
+                            availableHeightDp = maxHeight.value,
+                            fontScale = fontScale,
+                            isReorderMode = isReorderMode,
+                        )
+                    }
+                }
+                val displayedFavorites = remember(favoriteApps, visibleCount) {
+                    if (favoriteApps.isEmpty()) {
+                        emptyList()
+                    } else {
+                        favoriteApps.take(visibleCount)
+                    }
+                }
+                if (favoriteApps.isEmpty() || visibleCount > 0) {
                     FavoritesSection(
-                        favorites = favoriteApps,
+                        favorites = displayedFavorites,
                         palette = palette,
                         monochromeIcons = monochromeIcons,
                         iconCache = iconCache,
@@ -990,17 +1339,18 @@ private fun LandscapeHomeLayout(
                         onLongPressApp = onLongPressApp,
                         onReorderFavorites = onReorderFavorites,
                         onExitReorderMode = onExitReorderMode,
-                    )
-
-                    SearchEntryBar(
-                        palette = palette,
-                        isAmbient = isAmbient,
-                        animationsEnabled = animationsEnabled,
-                        nonAmbientUiAlpha = nonAmbientUiAlpha,
-                        onClick = onSearchBarClick,
+                        onReorderDragStateChanged = onReorderDragStateChanged,
                     )
                 }
             }
+
+            SearchEntryBar(
+                palette = palette,
+                isAmbient = isAmbient,
+                animationsEnabled = animationsEnabled,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
+                onClick = onSearchBarClick,
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
@@ -103,6 +106,9 @@ class DrawerAndSearchUiTest {
         initialSettings: AppearanceSettings = AppearanceSettings(sceneMode = SceneMode.MORNING),
         initialDrawerOpen: Boolean = false,
         initialSearchOpen: Boolean = false,
+        initialReorderMode: Boolean = false,
+        maxFavorites: Int = 8,
+        onDetailOpened: () -> Unit = {},
         onBackDispatcherReady: (OnBackPressedDispatcher?) -> Unit = {},
         onStateSnapshot: (
             apps: List<AppEntry>,
@@ -120,7 +126,7 @@ class DrawerAndSearchUiTest {
         var isControlSheetOpen by remember { mutableStateOf(false) }
         var controlTab by remember { mutableStateOf(HomeControlTab.APPEARANCE) }
         var isFavoritesPickerOpen by remember { mutableStateOf(false) }
-        var isReorderMode by remember { mutableStateOf(false) }
+        var isReorderMode by remember { mutableStateOf(initialReorderMode) }
         var actionSheetApp by remember { mutableStateOf<AppEntry?>(null) }
         var drawerFilter by remember { mutableStateOf(AppFilter.ALL) }
         var drawerInitialBucket by remember { mutableStateOf<String?>(null) }
@@ -192,6 +198,7 @@ class DrawerAndSearchUiTest {
             favoriteApps = favorites,
             allApps = apps,
             hiddenApps = hidden,
+            maxFavorites = maxFavorites,
             isDrawerOpen = isDrawerOpen,
             isSearchOpen = isSearchOpen,
             isReorderMode = isReorderMode,
@@ -201,12 +208,18 @@ class DrawerAndSearchUiTest {
             drawerInitialBucket = drawerInitialBucket,
             snackbarHostState = snackbarHostState,
             onOpenDrawer = { bucket ->
+                if (bucket != null) {
+                    drawerFilter = AppFilter.ALL
+                }
                 drawerInitialBucket = bucket
                 isDrawerOpen = true
             },
             onCloseDrawer = {
                 isDrawerOpen = false
                 drawerInitialBucket = null
+            },
+            onOpenNextStepDetail = {
+                onDetailOpened()
             },
             onOpenSearch = { isSearchOpen = true },
             onCloseSearch = { isSearchOpen = false },
@@ -514,5 +527,125 @@ class DrawerAndSearchUiTest {
         composeRule.runOnIdle { backDispatcher?.onBackPressed() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("08:00").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port")
+    fun `reorder drag swaps favorites without triggering drawer or detail swipe`() {
+        val initial = sampleCorpus().mapIndexed { idx, app ->
+            if (idx in 0..2) app.copy(isFavorite = true, favoriteOrder = idx) else app
+        }
+        var latestApps: List<AppEntry> = emptyList()
+        var drawerOpen = false
+        var detailOpens = 0
+
+        composeRule.setContent {
+            Harness(
+                initialApps = initial,
+                initialReorderMode = true,
+                onDetailOpened = { detailOpens++ },
+                onStateSnapshot = { apps, d, _, _, _, _ ->
+                    latestApps = apps
+                    drawerOpen = d
+                },
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("LINEをドラッグして移動").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 80.dp.toPx()))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertFalse("Reorder drag must not open drawer", drawerOpen)
+        assertEquals("Reorder drag must not open detail sheet", 0, detailOpens)
+        val reordered = latestApps.filter { it.isFavorite }.sortedBy { it.favoriteOrder }
+        assertTrue(
+            "Expected LINE to move past first slot",
+            reordered.indexOfFirst { it.label == "LINE" } > 0,
+        )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port")
+    fun `small upward swipe under threshold cancels while large upward swipe opens drawer`() {
+        var drawerOpen = false
+        composeRule.setContent {
+            Harness(
+                initialApps = sampleCorpus(),
+                onStateSnapshot = { _, d, _, _, _, _ -> drawerOpen = d },
+            )
+        }
+
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            val midX = centerX
+            down(Offset(midX, 500f))
+            moveBy(Offset(0f, -34.dp.toPx()))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertFalse("Small <48dp swipe must not open drawer", drawerOpen)
+
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            val midX = centerX
+            swipeUp(startY = 650f, endY = 300f, durationMillis = 150L)
+        }
+        composeRule.waitForIdle()
+        assertTrue("Large upward swipe must open drawer", drawerOpen)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h891dp-port")
+    fun `alphabet index scrub opens drawer cleanly and continuously jumps across buckets`() {
+        val wideCorpus = listOf(
+            appEntry(1, "Alpha", pkg = "com.example.a"),
+            appEntry(2, "Bravo", pkg = "com.example.b"),
+            appEntry(3, "Charlie", pkg = "com.example.c"),
+            appEntry(4, "Delta", pkg = "com.example.d"),
+            appEntry(5, "Echo", pkg = "com.example.e"),
+            appEntry(6, "Foxtrot", pkg = "com.example.f"),
+            appEntry(7, "Golf", pkg = "com.example.g"),
+            appEntry(8, "Hotel", pkg = "com.example.h"),
+            appEntry(9, "India", pkg = "com.example.i"),
+            appEntry(10, "Juliet", pkg = "com.example.j"),
+            appEntry(11, "Kilo", pkg = "com.example.k"),
+            appEntry(12, "Lima", pkg = "com.example.l"),
+            appEntry(13, "Mike", pkg = "com.example.m"),
+            appEntry(14, "November", pkg = "com.example.n"),
+            appEntry(15, "Oscar", pkg = "com.example.o"),
+            appEntry(16, "Papa", pkg = "com.example.p"),
+            appEntry(17, "Quebec", pkg = "com.example.q"),
+            appEntry(18, "Romeo", pkg = "com.example.r"),
+            appEntry(19, "Sierra", pkg = "com.example.s"),
+            appEntry(20, "Tango", pkg = "com.example.t"),
+            appEntry(21, "Uniform", pkg = "com.example.u"),
+            appEntry(22, "Victor", pkg = "com.example.v"),
+            appEntry(23, "Whiskey", pkg = "com.example.w"),
+            appEntry(24, "Zulu", pkg = "com.example.z"),
+        )
+        var drawerOpen = false
+        var detailOpens = 0
+        composeRule.setContent {
+            Harness(
+                initialApps = wideCorpus,
+                onDetailOpened = { detailOpens++ },
+                onStateSnapshot = { _, d, _, _, _, _ -> drawerOpen = d },
+            )
+        }
+
+        // Scrub continuously along AlphabetIndexBar from near top ('A') down near bottom ('Z').
+        composeRule.onNodeWithTag("alphabet_index_bar").performTouchInput {
+            down(Offset(centerX, top + 8f))
+            moveBy(Offset(0f, height * 0.45f))
+            moveBy(Offset(0f, height * 0.42f))
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("Scrubbing index bar from Home should open drawer", drawerOpen)
+        assertEquals("Index bar scrub must never trigger detail sheet", 0, detailOpens)
+        composeRule.onNodeWithTag("alphabet_index_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Zulu").assertIsDisplayed()
     }
 }

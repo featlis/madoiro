@@ -85,6 +85,7 @@ fun SearchOverlay(
     onLongPressApp: (AppEntry) -> Unit,
     modifier: Modifier = Modifier,
     isLoadingApps: Boolean = false,
+    showBackdrop: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
     var isSettling by remember { mutableStateOf(false) }
@@ -123,14 +124,16 @@ fun SearchOverlay(
     ) {
         val isLandscape = maxWidth > maxHeight
 
-        BeppuBayBackdrop(
-            palette = palette,
-            horizonYRatio = if (isLandscape) 0.46f else 0.42f,
-        )
+        if (showBackdrop) {
+            BeppuBayBackdrop(
+                palette = palette,
+                horizonYRatio = if (isLandscape) 0.46f else 0.42f,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(palette.scrimArgb).copy(alpha = 0.36f))
+                .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.36f else 0.50f))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,

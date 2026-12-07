@@ -64,11 +64,13 @@ fun FavoritesPickerSheet(
     iconLoader: AppIconLoader?,
     onDismiss: () -> Unit,
     onSave: (List<AppKey>) -> Unit,
+    maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
 ) {
+    val effectiveLimit = maxFavorites.coerceIn(1, AppStateRepository.HARD_MAX_FAVORITES)
     val visibleApps = remember(apps) { apps.filter { !it.isHidden } }
-    val selectedKeys = remember(initialSelectedKeys) {
+    val selectedKeys = remember(initialSelectedKeys, effectiveLimit) {
         mutableStateListOf<AppKey>().apply {
-            addAll(initialSelectedKeys.distinct().take(AppStateRepository.MAX_FAVORITES))
+            addAll(initialSelectedKeys.distinct().take(effectiveLimit))
         }
     }
     var limitNoticeVisible by remember { mutableStateOf(false) }
@@ -145,7 +147,7 @@ fun FavoritesPickerSheet(
                             color = bodyInk,
                         )
                         Text(
-                            text = "選択中 ${selectedKeys.size} / ${AppStateRepository.MAX_FAVORITES}",
+                            text = "選択中 ${selectedKeys.size} / $effectiveLimit",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Medium,
                             color = accent,
@@ -154,7 +156,7 @@ fun FavoritesPickerSheet(
 
                     if (limitNoticeVisible) {
                         Text(
-                            text = "お気に入りは最大8件まで登録できます",
+                            text = "お気に入りは最大${effectiveLimit}件まで登録できます",
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
                             color = accent,
@@ -200,7 +202,7 @@ fun FavoritesPickerSheet(
                                             if (isSelected) {
                                                 selectedKeys.remove(app.appKey)
                                                 limitNoticeVisible = false
-                                            } else if (selectedKeys.size >= AppStateRepository.MAX_FAVORITES) {
+                                            } else if (selectedKeys.size >= effectiveLimit) {
                                                 limitNoticeVisible = true
                                             } else {
                                                 selectedKeys.add(app.appKey)

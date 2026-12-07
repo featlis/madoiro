@@ -1,6 +1,13 @@
 package jp.featlis.madoiro.ui.settings
 
 import android.graphics.Rect
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import jp.featlis.madoiro.data.db.AppStateRepository
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.data.icon.IconCacheMetrics
@@ -78,6 +86,7 @@ import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
+import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -129,6 +138,8 @@ fun SettingsScreen(
     onOpenSafeMode: () -> Unit,
     onTriggerTestCrash: () -> Unit,
     modifier: Modifier = Modifier,
+    maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
+    showBackdrop: Boolean = true,
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val accent = Color(palette.accentArgb)
@@ -144,14 +155,16 @@ fun SettingsScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
 
-        BeppuBayBackdrop(
-            palette = palette,
-            horizonYRatio = if (isLandscape) 0.46f else 0.42f,
-        )
+        if (showBackdrop) {
+            BeppuBayBackdrop(
+                palette = palette,
+                horizonYRatio = if (isLandscape) 0.46f else 0.42f,
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(palette.scrimArgb).copy(alpha = 0.44f))
+                .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.44f else 0.52f))
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,
@@ -222,12 +235,27 @@ fun SettingsScreen(
                     )
                 }
 
-                Box(
+                AnimatedContent(
+                    targetState = subScreen,
+                    transitionSpec = {
+                        if (!animationsEnabled) {
+                            androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                        } else if (targetState != SettingsSubScreen.ROOT) {
+                            (slideInHorizontally(tween(200, easing = MadoiroMotionEasing)) { it / 6 } +
+                                fadeIn(tween(200, easing = MadoiroMotionEasing))) togetherWith
+                                fadeOut(tween(150, easing = MadoiroMotionEasing))
+                        } else {
+                            fadeIn(tween(200, easing = MadoiroMotionEasing)) togetherWith
+                                (slideOutHorizontally(tween(180, easing = MadoiroMotionEasing)) { it / 6 } +
+                                    fadeOut(tween(180, easing = MadoiroMotionEasing)))
+                        }
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                ) {
-                    when (subScreen) {
+                    label = "settings_subscreen",
+                ) { currentSubScreen ->
+                    when (currentSubScreen) {
                         SettingsSubScreen.ROOT -> {
                             SettingsRootContent(
                                 palette = palette,
@@ -239,6 +267,7 @@ fun SettingsScreen(
                                 probeResult = probeResult,
                                 iconCacheMetrics = iconCacheMetrics,
                                 isDebug = isDebug,
+                                maxFavorites = maxFavorites,
                                 onSelectSubScreen = onSelectSubScreen,
                                 onSelectSceneMode = onSelectSceneMode,
                                 onSelectLightIntensity = onSelectLightIntensity,
@@ -272,6 +301,7 @@ fun SettingsScreen(
                                 onOpenFavoritesPicker = onOpenFavoritesPicker,
                                 onReorderFavorites = onReorderFavorites,
                                 onToggleFavorite = onToggleFavorite,
+                                maxFavorites = maxFavorites,
                             )
                         }
 
@@ -300,6 +330,7 @@ private fun SettingsRootContent(
     probeResult: QueriesProbeResult,
     iconCacheMetrics: IconCacheMetrics?,
     isDebug: Boolean,
+    maxFavorites: Int,
     onSelectSubScreen: (SettingsSubScreen) -> Unit,
     onSelectSceneMode: (SceneMode) -> Unit,
     onSelectLightIntensity: (LightIntensity) -> Unit,
@@ -656,7 +687,7 @@ private fun SettingsRootContent(
                     .heightIn(min = 48.dp),
             ) {
                 Text(
-                    text = "お気に入り管理（${favoriteApps.size}/8）",
+                    text = "お気に入り管理（${favoriteApps.size}/$maxFavorites）",
                     fontWeight = FontWeight.Medium,
                 )
             }

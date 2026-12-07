@@ -24,12 +24,16 @@ class AppStateRepository(
     val hiddenApps: Flow<List<HiddenAppEntity>> = dao.observeHiddenApps()
     val usage: Flow<List<AppUsageLocalEntity>> = dao.observeUsage()
 
-    suspend fun addFavorite(key: AppKey): AddFavoriteResult = database.withTransaction {
+    suspend fun addFavorite(
+        key: AppKey,
+        maxFavorites: Int = DEFAULT_MAX_FAVORITES,
+    ): AddFavoriteResult = database.withTransaction {
+        val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
         val current = dao.getFavoritesSnapshot()
         if (current.any { it.toAppKey() == key }) {
             return@withTransaction AddFavoriteResult.ALREADY_FAVORITE
         }
-        if (current.size >= MAX_FAVORITES) {
+        if (current.size >= effectiveLimit) {
             return@withTransaction AddFavoriteResult.LIMIT_REACHED
         }
         val nextKeys = current.map { it.toAppKey() } + key
@@ -46,13 +50,21 @@ class AppStateRepository(
         }
     }
 
-    suspend fun reorderFavorites(orderedKeys: List<AppKey>) {
-        val normalized = orderedKeys.distinct().take(MAX_FAVORITES)
+    suspend fun reorderFavorites(
+        orderedKeys: List<AppKey>,
+        maxFavorites: Int = HARD_MAX_FAVORITES,
+    ) {
+        val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
+        val normalized = orderedKeys.distinct().take(effectiveLimit)
         dao.replaceFavoritesOrder(normalized)
     }
 
-    suspend fun setFavorites(selectedKeys: List<AppKey>) {
-        val normalized = selectedKeys.distinct().take(MAX_FAVORITES)
+    suspend fun setFavorites(
+        selectedKeys: List<AppKey>,
+        maxFavorites: Int = DEFAULT_MAX_FAVORITES,
+    ) {
+        val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
+        val normalized = selectedKeys.distinct().take(effectiveLimit)
         dao.replaceFavoritesOrder(normalized)
     }
 
@@ -74,12 +86,14 @@ class AppStateRepository(
     suspend fun unhideApp(
         key: AppKey,
         restoreFavoriteOrderIndex: Int? = null,
+        maxFavorites: Int = HARD_MAX_FAVORITES,
     ) {
+        val effectiveLimit = maxFavorites.coerceIn(1, HARD_MAX_FAVORITES)
         database.withTransaction {
             dao.deleteHidden(key.packageName, key.className, key.userSerialNumber)
             if (restoreFavoriteOrderIndex != null) {
                 val current = dao.getFavoritesSnapshot().map { it.toAppKey() }.toMutableList()
-                if (key !in current && current.size < MAX_FAVORITES) {
+                if (key !in current && current.size < effectiveLimit) {
                     val insertAt = restoreFavoriteOrderIndex.coerceIn(0, current.size)
                     current.add(insertAt, key)
                     dao.replaceFavoritesOrder(current)
@@ -107,7 +121,8 @@ class AppStateRepository(
     }
 
     companion object {
-        const val MAX_FAVORITES = 8
+        const val DEFAULT_MAX_FAVORITES = 12
+        const val HARD_MAX_FAVORITES = 20
     }
 }
 

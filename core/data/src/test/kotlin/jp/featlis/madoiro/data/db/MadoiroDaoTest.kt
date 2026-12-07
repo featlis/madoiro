@@ -51,22 +51,29 @@ class MadoiroDaoTest {
     )
 
     @Test
-    fun `favorites enforce max 8 limit reorder and remove`() = runBlocking {
+    fun `favorites enforce dynamic max limit reorder and remove`() = runBlocking {
         for (i in 1..8) {
-            val res = repository.addFavorite(appKey(i))
+            val res = repository.addFavorite(appKey(i), maxFavorites = 8)
             assertEquals(AddFavoriteResult.ADDED, res)
         }
-        assertEquals(AddFavoriteResult.ALREADY_FAVORITE, repository.addFavorite(appKey(1)))
-        assertEquals(AddFavoriteResult.LIMIT_REACHED, repository.addFavorite(appKey(9)))
+        assertEquals(AddFavoriteResult.ALREADY_FAVORITE, repository.addFavorite(appKey(1), maxFavorites = 8))
+        assertEquals(AddFavoriteResult.LIMIT_REACHED, repository.addFavorite(appKey(9), maxFavorites = 8))
+
+        // Dynamic capacity increase (> 8) allows up to the configured limit
+        for (i in 9..12) {
+            assertEquals(AddFavoriteResult.ADDED, repository.addFavorite(appKey(i), maxFavorites = 12))
+        }
+        assertEquals(AddFavoriteResult.LIMIT_REACHED, repository.addFavorite(appKey(13), maxFavorites = 12))
 
         val initial = repository.favorites.first()
-        assertEquals(8, initial.size)
+        assertEquals(12, initial.size)
         assertEquals("com.example.app1", initial.first().packageName)
 
-        // Reorder reverses first two
+        // Reorder reverses first two and trims down to 8
         val reorderedKeys = listOf(appKey(2), appKey(1)) + (3..8).map { appKey(it) }
-        repository.reorderFavorites(reorderedKeys)
+        repository.reorderFavorites(reorderedKeys, maxFavorites = 8)
         val afterReorder = repository.favorites.first()
+        assertEquals(8, afterReorder.size)
         assertEquals("com.example.app2", afterReorder[0].packageName)
         assertEquals(0, afterReorder[0].orderIndex)
         assertEquals("com.example.app1", afterReorder[1].packageName)
@@ -77,7 +84,7 @@ class MadoiroDaoTest {
         val afterRemove = repository.favorites.first()
         assertEquals(7, afterRemove.size)
         assertEquals(0, afterRemove.first().orderIndex)
-        assertEquals(AddFavoriteResult.ADDED, repository.addFavorite(appKey(9)))
+        assertEquals(AddFavoriteResult.ADDED, repository.addFavorite(appKey(9), maxFavorites = 8))
     }
 
     @Test

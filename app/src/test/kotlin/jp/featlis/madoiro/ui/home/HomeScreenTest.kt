@@ -5,17 +5,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
+import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import jp.featlis.madoiro.ui.light.MotionEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -341,5 +345,64 @@ class HomeScreenTest {
         composeRule.onNodeWithText("デバッグ用 セーフモード検証")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w800dp-h400dp-land")
+    fun `landscape clips favorites without scrolling keeps search visible and matches horizon ribbon width to left pane`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val tenFavorites = (1..10).map { i ->
+            AppEntry(
+                appKey = AppKey("com.example.fav$i", "com.example.fav$i.Main", 0L),
+                label = "FavApp$i",
+                indexBucket = IndexBucketResolver.resolveBucket("FavApp$i"),
+                isFavorite = true,
+                favoriteOrder = i - 1,
+            )
+        }
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月6日（日）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                isControlSheetOpen = false,
+                controlSheetTab = HomeControlTab.APPEARANCE,
+                openedFromFavoritesGuide = false,
+                onOpenControlSheet = { _, _ -> },
+                onCloseControlSheet = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = tenFavorites,
+                allApps = tenFavorites,
+                maxFavorites = 12,
+            )
+        }
+
+        composeRule.onNodeWithText("FavApp1").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithText("FavApp10").fetchSemanticsNodes().size)
+        composeRule.onNodeWithText("アプリをさがす").assertIsDisplayed()
+
+        val leftPaneBounds = composeRule.onNodeWithTag("landscape_left_pane").fetchSemanticsNode().boundsInRoot
+        val ribbonBounds = composeRule.onNodeWithTag("horizon_light_ribbon").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Horizon ribbon width (${ribbonBounds.width}) should match left pane width (${leftPaneBounds.width})",
+            kotlin.math.abs(leftPaneBounds.width - ribbonBounds.width) <= 2f,
+        )
     }
 }

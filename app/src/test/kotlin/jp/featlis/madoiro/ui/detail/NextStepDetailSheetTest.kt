@@ -1,10 +1,16 @@
 package jp.featlis.madoiro.ui.detail
 
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.CalendarEventItem
@@ -12,6 +18,7 @@ import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.HourlyWeatherItem
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -125,6 +132,10 @@ class NextStepDetailSheetTest {
             )
         }
 
+        assertEquals(0, composeRule.onAllNodesWithText("閉じる").fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("detail_sheet_drag_handle")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithText("カレンダーと連携すると次の予定を表示できます").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("天気の詳細").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Weather data by Open-Meteo.com (CC BY 4.0)")
@@ -133,5 +144,37 @@ class NextStepDetailSheetTest {
             .assertHasNoClickAction()
         composeRule.onNodeWithText("明日の最初の予定").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("カレンダー未連携").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `bottom grab handle closes detail sheet and removes top close button`() {
+        val nowMs = epoch(baseDate, 12, 0)
+        val palette = ScenePaletteResolver.resolve(720, AppearanceSettings(sceneMode = SceneMode.MORNING))
+        var dismissedCount = 0
+
+        composeRule.setContent {
+            NextStepDetailSheet(
+                palette = palette,
+                nowMillis = nowMs,
+                calendarResult = CalendarReadResult.PermissionDenied,
+                weatherSnapshot = sampleWeather(nowMs),
+                isRefreshingWeather = false,
+                onDismiss = { dismissedCount++ },
+                onRefreshWeather = {},
+                onRequestCalendarPermission = {},
+                zoneId = zone,
+            )
+        }
+
+        assertEquals(
+            0,
+            composeRule.onAllNodesWithText("閉じる").fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithTag("detail_sheet_drag_handle")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithContentDescription("予定と天気シートを閉じる").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, dismissedCount)
     }
 }

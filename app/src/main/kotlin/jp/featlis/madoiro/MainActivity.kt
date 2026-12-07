@@ -35,6 +35,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -58,6 +60,7 @@ import jp.featlis.madoiro.data.weather.OpenMeteoWeatherRepository
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.color.WallpaperBackdropSample
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
+import jp.featlis.madoiro.domain.home.FavoritesCapacityCalculator
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.CalendarReadResult
@@ -269,6 +272,18 @@ class MainActivity : ComponentActivity() {
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
             var previousIsLight by remember { mutableStateOf<Boolean?>(null) }
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val maxFavorites = remember(
+                configuration.screenWidthDp,
+                configuration.screenHeightDp,
+                density.fontScale,
+            ) {
+                FavoritesCapacityCalculator.computeRegistrationLimit(
+                    portraitLongEdgeDp = maxOf(configuration.screenWidthDp, configuration.screenHeightDp).toFloat(),
+                    fontScale = density.fontScale,
+                )
+            }
 
             val allApps = remember(rawApps, favoriteEntities, hiddenEntities, usageEntities) {
                 LauncherAppsRepository.mergeAppState(
@@ -521,6 +536,7 @@ class MainActivity : ComponentActivity() {
                 favoriteApps = favoriteApps,
                 allApps = allApps,
                 hiddenApps = hiddenApps,
+                maxFavorites = maxFavorites,
                 iconCache = iconCache,
                 iconLoader = iconLoader,
                 haptics = haptics,
@@ -534,6 +550,9 @@ class MainActivity : ComponentActivity() {
                 drawerInitialBucket = drawerInitialBucket,
                 snackbarHostState = snackbarHostState,
                 onOpenDrawer = { bucket ->
+                    if (bucket != null) {
+                        drawerFilter = AppFilter.ALL
+                    }
                     drawerInitialBucket = bucket
                     isDrawerOpen = true
                 },
@@ -554,7 +573,7 @@ class MainActivity : ComponentActivity() {
                     isFavoritesPickerOpen = false
                 },
                 onSaveFavorites = { selectedKeys ->
-                    scope.launch { appStateRepository.setFavorites(selectedKeys) }
+                    scope.launch { appStateRepository.setFavorites(selectedKeys, maxFavorites) }
                 },
                 onLaunchApp = { app, bounds ->
                     val launched = launchAppEntry(app, bounds)
@@ -573,9 +592,9 @@ class MainActivity : ComponentActivity() {
                         if (app.isFavorite) {
                             appStateRepository.removeFavorite(app.appKey)
                         } else {
-                            when (appStateRepository.addFavorite(app.appKey)) {
+                            when (appStateRepository.addFavorite(app.appKey, maxFavorites)) {
                                 AddFavoriteResult.LIMIT_REACHED -> {
-                                    snackbarHostState.showSnackbar("お気に入りは最大8件まで登録できます")
+                                    snackbarHostState.showSnackbar("お気に入りは最大${maxFavorites}件まで登録できます")
                                 }
                                 AddFavoriteResult.ADDED,
                                 AddFavoriteResult.ALREADY_FAVORITE,
@@ -593,7 +612,7 @@ class MainActivity : ComponentActivity() {
                     isReorderMode = false
                 },
                 onReorderFavorites = { orderedKeys ->
-                    scope.launch { appStateRepository.reorderFavorites(orderedKeys) }
+                    scope.launch { appStateRepository.reorderFavorites(orderedKeys, maxFavorites) }
                 },
                 onHideApp = { app ->
                     scope.launch {
@@ -612,6 +631,7 @@ class MainActivity : ComponentActivity() {
                             appStateRepository.unhideApp(
                                 key = app.appKey,
                                 restoreFavoriteOrderIndex = result.previousOrderIndex,
+                                maxFavorites = maxFavorites,
                             )
                         }
                     }
