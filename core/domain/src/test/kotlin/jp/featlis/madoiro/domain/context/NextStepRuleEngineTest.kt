@@ -118,4 +118,44 @@ class NextStepRuleEngineTest {
         assertEquals(FixedCityPresets.TOKYO, ContextSettings().resolveFixedCity())
         assertEquals(FixedCityPresets.TOKYO, ContextSettings(fixedCityId = "unknown_city").resolveFixedCity())
     }
+
+    @Test
+    fun `overlapping in-progress events prefer latest start within 15m while keeping all for detail`() {
+        val nowMs = epoch(baseDate, 14, 10)
+        val longOld = CalendarEventItem(1L, "午後作業", epoch(baseDate, 13, 0), epoch(baseDate, 17, 0), isAllDay = false)
+        val recentLaterEnd = CalendarEventItem(2L, "全体共有", epoch(baseDate, 14, 0), epoch(baseDate, 15, 0), isAllDay = false)
+        val recentEarlierEnd = CalendarEventItem(3L, "1on1", epoch(baseDate, 14, 0), epoch(baseDate, 14, 30), isAllDay = false)
+
+        val split = NextStepRuleEngine.classifyTodayEvents(
+            todayEvents = listOf(longOld, recentLaterEnd, recentEarlierEnd),
+            nowMillis = nowMs,
+        )
+        assertEquals(listOf(1L, 3L, 2L), split.inProgressEvents.map { it.id })
+        assertEquals(3L, split.inProgressForHome?.id)
+
+        val step = NextStepRuleEngine.evaluate(
+            nowMillis = nowMs,
+            todayEvents = listOf(longOld, recentLaterEnd, recentEarlierEnd),
+            tomorrowEvents = emptyList(),
+            zoneId = zone,
+        )
+        assertEquals(NextStepKind.CALENDAR_IN_PROGRESS, step.kind)
+        assertEquals("進行中 1on1（〜14:30）", step.headline)
+    }
+
+    @Test
+    fun `tomorrow all-day fallback sorts deterministically by title then id`() {
+        val nowMs = epoch(baseDate, 18, 0)
+        val b = CalendarEventItem(20L, "祝日B", utcDayEpoch(baseDate.plusDays(1)), utcDayEpoch(baseDate.plusDays(2)), isAllDay = true)
+        val a2 = CalendarEventItem(2L, "祝日A", utcDayEpoch(baseDate.plusDays(1)), utcDayEpoch(baseDate.plusDays(2)), isAllDay = true)
+        val a1 = CalendarEventItem(1L, "祝日A", utcDayEpoch(baseDate.plusDays(1)), utcDayEpoch(baseDate.plusDays(2)), isAllDay = true)
+
+        val step = NextStepRuleEngine.evaluate(
+            nowMillis = nowMs,
+            todayEvents = emptyList(),
+            tomorrowEvents = listOf(b, a2, a1),
+            zoneId = zone,
+        )
+        assertEquals("明日 終日 祝日A", step.headline)
+    }
 }

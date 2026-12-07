@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import jp.featlis.madoiro.domain.context.CalendarEventBucketer
 import jp.featlis.madoiro.domain.model.CalendarEventItem
 import jp.featlis.madoiro.domain.model.CalendarReadResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -40,9 +41,15 @@ class CalendarEventRepository(
         val queryStartMillis = minOf(todayStartMillis, utcTodayStartMillis)
         val queryEndMillis = maxOf(tomorrowEndMillis, utcTomorrowEndMillis)
 
-        val events = runCatching {
+        val events = try {
             queryInstances(queryStartMillis, queryEndMillis)
-        }.getOrDefault(emptyList())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: SecurityException) {
+            return@withContext CalendarReadResult.PermissionDenied
+        } catch (error: Throwable) {
+            return@withContext CalendarReadResult.Error(error.message ?: error.javaClass.simpleName)
+        }
 
         val (todayList, tomorrowList) = CalendarEventBucketer.bucketEvents(
             events = events,
@@ -76,9 +83,17 @@ class CalendarEventRepository(
             val idxAllDay = c.getColumnIndex(CalendarContract.Instances.ALL_DAY)
             val idxLocation = c.getColumnIndex(CalendarContract.Instances.EVENT_LOCATION)
             val idxAttendeeStatus = c.getColumnIndex(CalendarContract.Instances.SELF_ATTENDEE_STATUS)
+            val idxStatus = c.getColumnIndex(CalendarContract.Instances.STATUS)
+            val idxVisible = c.getColumnIndex(CalendarContract.Instances.VISIBLE)
 
             while (c.moveToNext()) {
                 val isAllDay = idxAllDay >= 0 && c.getInt(idxAllDay) == 1
+
+                val status = if (idxStatus >= 0) c.getInt(idxStatus) else CalendarContract.Events.STATUS_CONFIRMED
+                if (status == CalendarContract.Events.STATUS_CANCELED) continue
+
+                val visible = if (idxVisible >= 0) c.getInt(idxVisible) else 1
+                if (visible == 0) continue
 
                 val attendeeStatus = if (idxAttendeeStatus >= 0) c.getInt(idxAttendeeStatus) else 0
                 if (attendeeStatus == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue
@@ -114,6 +129,8 @@ class CalendarEventRepository(
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.EVENT_LOCATION,
             CalendarContract.Instances.SELF_ATTENDEE_STATUS,
+            CalendarContract.Instances.STATUS,
+            CalendarContract.Instances.VISIBLE,
         )
     }
 }

@@ -1,10 +1,13 @@
 package jp.featlis.madoiro.ui.detail
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,9 +39,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,11 +55,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,8 +77,12 @@ import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.domain.model.WmoWeatherCode
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
+import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import java.time.ZoneId
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,6 +98,8 @@ fun NextStepDetailSheet(
     onRequestCalendarPermission: () -> Unit,
     zoneId: ZoneId = ZoneId.systemDefault(),
     revealProgress: Float = 1f,
+    animationsEnabled: Boolean = true,
+    onSyncRevealProgress: ((Float) -> Unit)? = null,
 ) {
     val cardBg = Color(palette.cardSurfaceArgb)
     val bodyInk = Color(palette.bodyInkArgb)
@@ -92,19 +107,48 @@ fun NextStepDetailSheet(
     val scrimInteraction = remember { MutableInteractionSource() }
     val sheetBgInteraction = remember { MutableInteractionSource() }
     val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 64.dp.toPx() }
+    val dismissFlingVelocityPx = with(density) { 1200.dp.toPx() }
+    val minFlingPullPx = with(density) { 12.dp.toPx() }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
-    var dragDismissOffsetY by remember { mutableFloatStateOf(0f) }
+    val dragDismissOffsetY = remember { Animatable(0f) }
     val latestOnDismiss by rememberUpdatedState(onDismiss)
-
+    val latestOnSyncRevealProgress by rememberUpdatedState(onSyncRevealProgress)
+    val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
     val clampedReveal = revealProgress.coerceIn(0f, 1f)
-    val closeConnection = remember(dismissThresholdPx) {
+    val latestClampedReveal by rememberUpdatedState(clampedReveal)
+
+    suspend fun commitSyncedDismiss() {
+        val hPx = sheetHeightPx.toFloat().coerceAtLeast(1f)
+        val syncedReveal = (latestClampedReveal + dragDismissOffsetY.value / hPx).coerceIn(0f, 1f)
+        latestOnSyncRevealProgress?.invoke(syncedReveal)
+        dragDismissOffsetY.snapTo(0f)
+        latestOnDismiss()
+    }
+
+    suspend fun animateReturnToOpen() {
+        if (dragDismissOffsetY.value == 0f) return
+        if (latestAnimationsEnabled) {
+            dragDismissOffsetY.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 200, easing = MadoiroMotionEasing),
+            )
+        } else {
+            dragDismissOffsetY.snapTo(0f)
+        }
+    }
+
+    val closeConnection = remember(dismissThresholdPx, dismissFlingVelocityPx, minFlingPullPx) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && dragDismissOffsetY < 0f && available.y > 0f) {
-                    val consumed = available.y.coerceAtMost(-dragDismissOffsetY)
-                    dragDismissOffsetY += consumed
+                val current = dragDismissOffsetY.value
+                if (source == NestedScrollSource.UserInput && current < 0f && available.y > 0f) {
+                    val consumed = available.y.coerceAtMost(-current)
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        dragDismissOffsetY.snapTo((current + consumed).coerceAtMost(0f))
+                    }
                     return Offset(0f, consumed)
                 }
                 return Offset.Zero
@@ -118,7 +162,10 @@ fun NextStepDetailSheet(
                 if (source == NestedScrollSource.UserInput && available.y < 0f) {
                     val atBottom = scrollState.value >= scrollState.maxValue
                     if (atBottom) {
-                        dragDismissOffsetY = (dragDismissOffsetY + available.y).coerceAtMost(0f)
+                        val next = (dragDismissOffsetY.value + available.y).coerceAtMost(0f)
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            dragDismissOffsetY.snapTo(next)
+                        }
                         return Offset(0f, available.y)
                     }
                 }
@@ -126,19 +173,19 @@ fun NextStepDetailSheet(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragDismissOffsetY <= -dismissThresholdPx ||
-                    (dragDismissOffsetY < -12f && available.y < -1200f)
+                val offset = dragDismissOffsetY.value
+                if (offset <= -dismissThresholdPx ||
+                    (offset < -minFlingPullPx && available.y < -dismissFlingVelocityPx)
                 ) {
-                    dragDismissOffsetY = 0f
-                    latestOnDismiss()
+                    commitSyncedDismiss()
                     return available
                 }
-                dragDismissOffsetY = 0f
+                animateReturnToOpen()
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                dragDismissOffsetY = 0f
+                animateReturnToOpen()
                 return Velocity.Zero
             }
         }
@@ -172,13 +219,14 @@ fun NextStepDetailSheet(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .widthIn(max = maxSheetWidth)
-                .heightIn(max = maxSheetHeight)
-                .onSizeChanged { sheetHeightPx = it.height }
+                .height(maxSheetHeight)
+                .onSizeChanged {
+                    sheetHeightPx = it.height
+                }
                 .graphicsLayer {
                     val heightPx = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else size.height
-                    translationY = -(1f - clampedReveal) * heightPx + dragDismissOffsetY
+                    translationY = -(1f - clampedReveal) * heightPx + dragDismissOffsetY.value
                 }
-                .clip(sheetShape)
                 .background(color = cardBg, shape = sheetShape)
                 .border(
                     width = 1.dp,
@@ -198,7 +246,7 @@ fun NextStepDetailSheet(
             CompositionLocalProvider(LocalContentColor provides bodyInk) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .statusBarsPadding()
                         .padding(horizontal = 20.dp),
                 ) {
@@ -219,7 +267,7 @@ fun NextStepDetailSheet(
 
                     Column(
                         modifier = Modifier
-                            .weight(1f, fill = false)
+                            .weight(1f, fill = true)
                             .fillMaxWidth()
                             .nestedScroll(closeConnection)
                             .verticalScroll(scrollState)
@@ -285,42 +333,92 @@ fun NextStepDetailSheet(
                         }
                     }
 
+                    var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
                             .testTag("detail_sheet_drag_handle")
-                            .clickable(
-                                role = Role.Button,
-                                onClick = onDismiss,
-                            )
-                            .pointerInput(dismissThresholdPx) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        if (dragDismissOffsetY <= -dismissThresholdPx) {
-                                            dragDismissOffsetY = 0f
-                                            latestOnDismiss()
-                                        } else {
-                                            dragDismissOffsetY = 0f
+                            .onGloballyPositioned { handleCoords = it }
+                            .pointerInput(dismissThresholdPx, dismissFlingVelocityPx, minFlingPullPx) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val velocityTracker = VelocityTracker()
+                                    val downRootPos = handleCoords?.localToRoot(down.position) ?: down.position
+                                    var prevRootY = downRootPos.y
+                                    velocityTracker.addPosition(down.uptimeMillis, downRootPos)
+                                    var hasDragged = false
+                                    var totalDy = 0f
+                                    var completedNormally = false
+
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
+                                            val rootPos = handleCoords?.localToRoot(change.position) ?: change.position
+                                            val deltaY = rootPos.y - prevRootY
+                                            prevRootY = rootPos.y
+                                            velocityTracker.addPosition(change.uptimeMillis, rootPos)
+
+                                            if (!change.pressed) {
+                                                completedNormally = !change.isConsumed
+                                                if (hasDragged) change.consume()
+                                                break
+                                            }
+
+                                            totalDy += deltaY
+                                            if (!hasDragged && abs(totalDy) > touchSlop) {
+                                                hasDragged = true
+                                            }
+                                            if (hasDragged) {
+                                                change.consume()
+                                                val next = (dragDismissOffsetY.value + deltaY).coerceAtMost(0f)
+                                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    dragDismissOffsetY.snapTo(next)
+                                                }
+                                            }
                                         }
-                                    },
-                                    onDragCancel = { dragDismissOffsetY = 0f },
-                                    onVerticalDrag = { change, dragAmount ->
-                                        change.consume()
-                                        dragDismissOffsetY = (dragDismissOffsetY + dragAmount).coerceAtMost(0f)
-                                    },
-                                )
+                                    } finally {
+                                        if (!hasDragged && completedNormally) {
+                                            latestOnDismiss()
+                                        } else if (hasDragged) {
+                                            val velY = velocityTracker.calculateVelocity().y
+                                            val offset = dragDismissOffsetY.value
+                                            val shouldDismiss = completedNormally && (
+                                                offset <= -dismissThresholdPx ||
+                                                    (offset < -minFlingPullPx && velY < -dismissFlingVelocityPx)
+                                                )
+                                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                if (shouldDismiss) {
+                                                    commitSyncedDismiss()
+                                                } else {
+                                                    animateReturnToOpen()
+                                                }
+                                            }
+                                        } else {
+                                            scope.launch { animateReturnToOpen() }
+                                        }
+                                    }
+                                }
                             }
-                            .semantics {
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
                                 contentDescription = "予定と天気シートを閉じる"
+                                onClick {
+                                    latestOnDismiss()
+                                    true
+                                }
                             },
                         contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(40.dp)
+                                .width(36.dp)
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
+                                .clip(RoundedCornerShape(percent = 50))
                                 .background(secondaryInk.copy(alpha = 0.42f)),
                         )
                     }
@@ -363,9 +461,17 @@ private fun TodayEventsBlock(
                 }
             }
 
+            is CalendarReadResult.Error -> {
+                Text(
+                    text = "予定を読み込めませんでした",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryInk,
+                )
+            }
+
             is CalendarReadResult.Events -> {
                 val split = NextStepRuleEngine.classifyTodayEvents(calendarResult.todayEvents, nowMillis)
-                if (split.allDayToday.isEmpty() && split.inProgress == null && split.upcomingToday.isEmpty()) {
+                if (split.allDayToday.isEmpty() && split.inProgressEvents.isEmpty() && split.upcomingToday.isEmpty()) {
                     Text(
                         text = "今日の残りの予定はありません",
                         style = MaterialTheme.typography.bodyMedium,
@@ -382,7 +488,7 @@ private fun TodayEventsBlock(
                             accent = accent,
                         )
                     }
-                    split.inProgress?.let { active ->
+                    split.inProgressEvents.forEach { active ->
                         val endText = NextStepRuleEngine.formatEpochHhMm(active.endMillis, zoneId)
                         CalendarEventRow(
                             timeLabel = "進行中 〜$endText",
@@ -628,12 +734,23 @@ private fun TomorrowFirstEventBlock(
                     color = secondaryInk,
                 )
             }
+            is CalendarReadResult.Error -> {
+                Text(
+                    text = "予定を読み込めませんでした",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryInk,
+                )
+            }
             is CalendarReadResult.Events -> {
                 val allDayTomorrow = calendarResult.tomorrowEvents.filter { it.isAllDay }
                 val firstTimed = calendarResult.tomorrowEvents
                     .asSequence()
                     .filter { !it.isAllDay }
-                    .sortedBy { it.startMillis }
+                    .sortedWith(
+                        compareBy<CalendarEventItem> { it.startMillis }
+                            .thenBy { it.endMillis }
+                            .thenBy { it.id },
+                    )
                     .firstOrNull()
                 if (allDayTomorrow.isEmpty() && firstTimed == null) {
                     Text(
@@ -642,7 +759,8 @@ private fun TomorrowFirstEventBlock(
                         color = secondaryInk,
                     )
                 } else {
-                    allDayTomorrow.forEach { item ->
+                    val displayedAllDay = allDayTomorrow.take(3)
+                    displayedAllDay.forEach { item ->
                         CalendarEventRow(
                             timeLabel = "明日 終日",
                             event = item,
@@ -650,6 +768,14 @@ private fun TomorrowFirstEventBlock(
                             bodyInk = bodyInk,
                             secondaryInk = secondaryInk,
                             accent = accent,
+                        )
+                    }
+                    val overflowCount = allDayTomorrow.size - displayedAllDay.size
+                    if (overflowCount > 0) {
+                        Text(
+                            text = "他 ${overflowCount}件の終日予定",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryInk,
                         )
                     }
                     firstTimed?.let { first ->

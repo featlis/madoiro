@@ -11,6 +11,7 @@ data class CalendarEventItem(
 
 sealed interface CalendarReadResult {
     data object PermissionDenied : CalendarReadResult
+    data class Error(val reason: String) : CalendarReadResult
     data class Events(
         val todayEvents: List<CalendarEventItem>,
         val tomorrowEvents: List<CalendarEventItem>,

@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
                 currentZoneId = ZoneId.systemDefault()
+                contextRefreshCounter++
             }
             refreshTime()
             if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED ||
@@ -404,6 +405,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(
                 isHomeResumed,
                 todayIsoDate,
+                zoneId,
                 contextRefreshCounter,
                 contextSettings.weatherLocationMode,
                 contextSettings.fixedCityId,
@@ -439,6 +441,7 @@ class MainActivity : ComponentActivity() {
             val calendarEventsPair = remember(calendarResult) {
                 when (val res = calendarResult) {
                     CalendarReadResult.PermissionDenied -> emptyList<jp.featlis.madoiro.domain.model.CalendarEventItem>() to emptyList()
+                    is CalendarReadResult.Error -> emptyList<jp.featlis.madoiro.domain.model.CalendarEventItem>() to emptyList()
                     is CalendarReadResult.Events -> res.todayEvents to res.tomorrowEvents
                 }
             }

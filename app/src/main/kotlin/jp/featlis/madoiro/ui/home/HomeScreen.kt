@@ -914,6 +914,12 @@ fun HomeScreen(
                     onRequestCalendarPermission = onRequestCalendarPermission,
                     zoneId = zoneId,
                     revealProgress = detailProgress.value,
+                    animationsEnabled = animationsEnabled,
+                    onSyncRevealProgress = { syncedReveal ->
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            detailProgress.snapTo(syncedReveal)
+                        }
+                    },
                 )
             }
 

@@ -6,9 +6,12 @@ import jp.featlis.madoiro.data.db.MadoiroDatabase
 import jp.featlis.madoiro.data.db.WeatherCacheEntity
 import jp.featlis.madoiro.domain.model.HourlyWeatherItem
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -19,6 +22,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class OpenMeteoWeatherRepository(
     private val dao: MadoiroDao,
@@ -48,11 +52,11 @@ class OpenMeteoWeatherRepository(
     private data class OpenMeteoHourlyDto(
         val time: List<String> = emptyList(),
         @SerialName("temperature_2m")
-        val temperature2m: List<Double> = emptyList(),
+        val temperature2m: List<Double?> = emptyList(),
         @SerialName("precipitation_probability")
-        val precipitationProbability: List<Int> = emptyList(),
+        val precipitationProbability: List<Int?> = emptyList(),
         @SerialName("weather_code")
-        val weatherCode: List<Int> = emptyList(),
+        val weatherCode: List<Int?> = emptyList(),
     )
 
     @Serializable
@@ -71,6 +75,8 @@ class OpenMeteoWeatherRepository(
     )
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val inFlightMutex = Mutex()
+    private val inFlightCalls = HashMap<String, CompletableDeferred<FetchResult?>>()
 
     fun observeCachedWeather(): Flow<WeatherSnapshot?> {
         return dao.observeWeatherCache().map { entity ->
@@ -88,7 +94,8 @@ class OpenMeteoWeatherRepository(
         val now = clockMs()
         val sameLocation = cached != null &&
             abs(cached.latitude - latitude) < LOCATION_EPSILON_DEG &&
-            abs(cached.longitude - longitude) < LOCATION_EPSILON_DEG
+            abs(cached.longitude - longitude) < LOCATION_EPSILON_DEG &&
+            cached.locationLabel == locationLabel
         val ageMs = if (cached != null) now - cached.fetchedAtMs else Long.MAX_VALUE
 
         if (!forceManual && sameLocation && ageMs in 0L until AUTO_REFRESH_TTL_MS) {
@@ -98,21 +105,72 @@ class OpenMeteoWeatherRepository(
             return cached!!.toSnapshot(isFromCacheFallback = false)
         }
 
-        val fetched = runCatching {
-            fetchRemote(
-                latitude = latitude,
-                longitude = longitude,
-                locationLabel = locationLabel,
-                nowMs = now,
-            )
-        }.getOrNull()
+        val requestKey = "${(latitude * 100.0).roundToInt()}_${(longitude * 100.0).roundToInt()}_$locationLabel"
+        val fetched = fetchCoalesced(
+            requestKey = requestKey,
+            latitude = latitude,
+            longitude = longitude,
+            locationLabel = locationLabel,
+            nowMs = now,
+        )
 
         if (fetched != null) {
-            dao.upsertWeatherCache(fetched.entity)
+            runCatching { dao.upsertWeatherCache(fetched.entity) }
             return fetched.snapshot
         }
 
-        return cached?.toSnapshot(isFromCacheFallback = true)
+        val fallbackSameLocation = cached != null &&
+            abs(cached.latitude - latitude) <= FALLBACK_MAX_DELTA_DEG &&
+            abs(cached.longitude - longitude) <= FALLBACK_MAX_DELTA_DEG &&
+            cached.locationLabel == locationLabel
+        return if (fallbackSameLocation) {
+            cached!!.toSnapshot(isFromCacheFallback = true)
+        } else {
+            null
+        }
+    }
+
+    private suspend fun fetchCoalesced(
+        requestKey: String,
+        latitude: Double,
+        longitude: Double,
+        locationLabel: String,
+        nowMs: Long,
+    ): FetchResult? {
+        var existing: CompletableDeferred<FetchResult?>? = null
+        var created: CompletableDeferred<FetchResult?>? = null
+        inFlightMutex.withLock {
+            existing = inFlightCalls[requestKey]
+            if (existing == null) {
+                created = CompletableDeferred()
+                inFlightCalls[requestKey] = created!!
+            }
+        }
+        existing?.let { return it.await() }
+
+        val owned = created!!
+        var result: FetchResult? = null
+        try {
+            result = runCatching {
+                fetchRemote(
+                    latitude = latitude,
+                    longitude = longitude,
+                    locationLabel = locationLabel,
+                    nowMs = nowMs,
+                )
+            }.getOrNull()
+            owned.complete(result)
+            return result
+        } finally {
+            if (!owned.isCompleted) {
+                owned.complete(result)
+            }
+            inFlightMutex.withLock {
+                if (inFlightCalls[requestKey] === owned) {
+                    inFlightCalls.remove(requestKey)
+                }
+            }
+        }
     }
 
     private suspend fun fetchRemote(
@@ -128,7 +186,7 @@ class OpenMeteoWeatherRepository(
             .addQueryParameter("daily", "temperature_2m_max,temperature_2m_min")
             .addQueryParameter("hourly", "temperature_2m,precipitation_probability,weather_code")
             .addQueryParameter("forecast_days", "2")
-            .addQueryParameter("timezone", "Asia/Tokyo")
+            .addQueryParameter("timezone", "auto")
             .build()
 
         val request = Request.Builder()
@@ -148,9 +206,9 @@ class OpenMeteoWeatherRepository(
                 val hourLabel = rawTime.substringAfter('T', rawTime).take(5)
                 HourlyWeatherItem(
                     hourLabel = hourLabel,
-                    temperatureC = dto.hourly.temperature2m.getOrElse(i) { dto.current.temperature2m },
-                    precipitationProbability = dto.hourly.precipitationProbability.getOrElse(i) { 0 },
-                    weatherCode = dto.hourly.weatherCode.getOrElse(i) { dto.current.weatherCode },
+                    temperatureC = dto.hourly.temperature2m.getOrNull(i) ?: dto.current.temperature2m,
+                    precipitationProbability = dto.hourly.precipitationProbability.getOrNull(i) ?: 0,
+                    weatherCode = dto.hourly.weatherCode.getOrNull(i) ?: dto.current.weatherCode,
                 )
             }
             val currentHourPrefix = dto.current.time.take(13) + ":00"
@@ -231,6 +289,7 @@ class OpenMeteoWeatherRepository(
         const val AUTO_REFRESH_TTL_MS = 30 * 60_000L
         const val MANUAL_COOLDOWN_MS = 60_000L
         private const val LOCATION_EPSILON_DEG = 0.05
+        private const val FALLBACK_MAX_DELTA_DEG = 0.15
 
         fun create(context: Context): OpenMeteoWeatherRepository {
             val db = MadoiroDatabase.getInstance(context.applicationContext)
@@ -241,6 +300,7 @@ class OpenMeteoWeatherRepository(
             return OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
                 .build()
         }
     }

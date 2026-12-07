@@ -13,6 +13,7 @@ data class TodayCalendarSplit(
     val inProgressForHome: CalendarEventItem?,
     val upcomingToday: List<CalendarEventItem>,
     val allDayToday: List<CalendarEventItem> = emptyList(),
+    val inProgressEvents: List<CalendarEventItem> = listOfNotNull(inProgress),
 )
 
 object NextStepRuleEngine {
@@ -39,18 +40,28 @@ object NextStepRuleEngine {
         val allDay = todayEvents
             .asSequence()
             .filter { it.isAllDay }
-            .sortedBy { it.title }
+            .sortedWith(compareBy<CalendarEventItem> { it.title }.thenBy { it.id })
             .toList()
         val nonAllDay = todayEvents
             .asSequence()
             .filter { !it.isAllDay }
-            .sortedBy { it.startMillis }
+            .sortedWith(
+                compareBy<CalendarEventItem> { it.startMillis }
+                    .thenBy { it.endMillis }
+                    .thenBy { it.id },
+            )
             .toList()
 
-        val inProgress = nonAllDay.firstOrNull { it.startMillis <= nowMillis && nowMillis < it.endMillis }
-        val inProgressForHome = inProgress?.takeIf {
-            nowMillis - it.startMillis <= IN_PROGRESS_HOME_MAX_ELAPSED_MINUTES * 60_000L
-        }
+        val inProgressEvents = nonAllDay.filter { it.startMillis <= nowMillis && nowMillis < it.endMillis }
+        val inProgressForHome = inProgressEvents
+            .filter { nowMillis - it.startMillis <= IN_PROGRESS_HOME_MAX_ELAPSED_MINUTES * 60_000L }
+            .sortedWith(
+                compareByDescending<CalendarEventItem> { it.startMillis }
+                    .thenBy { it.endMillis }
+                    .thenBy { it.id },
+            )
+            .firstOrNull()
+        val inProgress = inProgressForHome ?: inProgressEvents.firstOrNull()
         val upcoming = nonAllDay.filter { it.startMillis > nowMillis }
 
         return TodayCalendarSplit(
@@ -58,9 +69,21 @@ object NextStepRuleEngine {
             inProgressForHome = inProgressForHome,
             upcomingToday = upcoming,
             allDayToday = allDay,
+            inProgressEvents = inProgressEvents,
         )
     }
 
+    /**
+     * Selects the single headline shown on the Home "next step" line.
+     *
+     * Priority order (by design):
+     * 1. Today's timed event started within the last 15 minutes (latest start wins).
+     * 2. Today's next upcoming timed event.
+     * 3. Tomorrow's first timed event (takes precedence over all-day tags so tomorrow's timed commitment stays visible).
+     * 4. Today's first all-day event (deterministically sorted by title, then id).
+     * 5. Tomorrow's first all-day event (deterministically sorted by title, then id).
+     * 6. Calm idle fallback.
+     */
     fun evaluate(
         nowMillis: Long,
         todayEvents: List<CalendarEventItem>,
@@ -71,7 +94,11 @@ object NextStepRuleEngine {
         val tomorrowTimedFirst = tomorrowEvents
             .asSequence()
             .filter { !it.isAllDay }
-            .sortedBy { it.startMillis }
+            .sortedWith(
+                compareBy<CalendarEventItem> { it.startMillis }
+                    .thenBy { it.endMillis }
+                    .thenBy { it.id },
+            )
             .firstOrNull()
 
         val inProgressHome = todaySplit.inProgressForHome
@@ -123,7 +150,11 @@ object NextStepRuleEngine {
             )
         }
 
-        val tomorrowAllDayFirst = tomorrowEvents.firstOrNull { it.isAllDay }
+        val tomorrowAllDayFirst = tomorrowEvents
+            .asSequence()
+            .filter { it.isAllDay }
+            .sortedWith(compareBy<CalendarEventItem> { it.title }.thenBy { it.id })
+            .firstOrNull()
         if (tomorrowAllDayFirst != null) {
             val line = "明日 終日 ${tomorrowAllDayFirst.title}"
             return NextStepInfo(

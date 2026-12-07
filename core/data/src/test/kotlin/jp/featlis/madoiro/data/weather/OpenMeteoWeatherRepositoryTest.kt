@@ -2,9 +2,12 @@ package jp.featlis.madoiro.data.weather
 
 import androidx.room.Room
 import jp.featlis.madoiro.data.db.MadoiroDatabase
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,6 +102,7 @@ class OpenMeteoWeatherRepositoryTest {
         server.takeRequest()
         val fetchedRequest = server.takeRequest()
         assertEquals("2", fetchedRequest.requestUrl?.queryParameter("forecast_days"))
+        assertEquals("auto", fetchedRequest.requestUrl?.queryParameter("timezone"))
 
         // Manual refresh within 60 sec cooldown does NOT hit network
         fakeNowMs += 30_000L
@@ -167,5 +171,51 @@ class OpenMeteoWeatherRepositoryTest {
         assertEquals("03:00", snapshot.hourly.last().hourLabel)
         assertEquals(15.5, snapshot.tempMaxC, 0.01)
         assertEquals(5.2, snapshot.tempMinC, 0.01)
+    }
+
+    @Test
+    fun `handles null hourly precipitation probability, avoids stale location cache offline, and coalesces concurrent fetches`() = runBlocking {
+        val repo = OpenMeteoWeatherRepository(
+            dao = database.madoiroDao(),
+            baseUrl = server.url("/v1/forecast").toString(),
+            clockMs = { 3_000_000_000L },
+        )
+
+        val jsonWithNulls = """
+            {
+              "current": { "time": "2026-12-06T08:00", "temperature_2m": 12.0, "weather_code": 1 },
+              "daily": { "temperature_2m_max": [16.0], "temperature_2m_min": [6.0] },
+              "hourly": {
+                "time": ["2026-12-06T08:00", "2026-12-06T09:00"],
+                "temperature_2m": [12.0, null],
+                "precipitation_probability": [null, 45],
+                "weather_code": [1, null]
+              }
+            }
+        """.trimIndent()
+
+        // Concurrent calls for the same location must coalesce into 1 HTTP request
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBodyDelay(80, TimeUnit.MILLISECONDS)
+                .setBody(jsonWithNulls),
+        )
+        val results = listOf(
+            async { repo.getWeather(33.28, 131.50, "大分県別府市", forceManual = true) },
+            async { repo.getWeather(33.28, 131.50, "大分県別府市", forceManual = true) },
+        ).awaitAll()
+
+        assertEquals(1, server.requestCount)
+        assertNotNull(results[0])
+        assertNotNull(results[1])
+        assertEquals(0, results[0]!!.hourly[0].precipitationProbability)
+        assertEquals(45, results[0]!!.hourly[1].precipitationProbability)
+        assertEquals(12.0, results[0]!!.hourly[1].temperatureC, 0.01)
+
+        // Switching to a distant location while offline must NOT return Beppu cache
+        server.enqueue(MockResponse().setResponseCode(500))
+        val tokyoOffline = repo.getWeather(35.68, 139.65, "東京都", forceManual = false)
+        assertNull(tokyoOffline)
     }
 }

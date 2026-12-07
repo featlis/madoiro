@@ -1,5 +1,6 @@
 package jp.featlis.madoiro.ui.drawer
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +83,7 @@ fun FavoritesPickerSheet(
     val onAccent = Color(palette.onAccentArgb)
     val scrimInteraction = remember { MutableInteractionSource() }
     val sheetBgInteraction = remember { MutableInteractionSource() }
+    val dragOffsetY = remember { Animatable(0f) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val maxSheetHeight = maxHeight * 0.88f
@@ -107,6 +109,7 @@ fun FavoritesPickerSheet(
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
                 .heightIn(max = maxSheetHeight)
+                .graphicsLayer { translationY = dragOffsetY.value }
                 .background(color = cardBg, shape = sheetShape)
                 .border(1.dp, secondaryInk.copy(alpha = 0.18f), sheetShape),
         ) {
@@ -128,12 +131,13 @@ fun FavoritesPickerSheet(
                         .padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BottomSheetDefaults.DragHandle(color = secondaryInk.copy(alpha = 0.4f))
-                    }
+                    BottomSheetPillDragHandle(
+                        color = secondaryInk.copy(alpha = 0.42f),
+                        dragOffsetY = dragOffsetY,
+                        animationsEnabled = true,
+                        contentDescription = "お気に入り選択シートを閉じる",
+                        onDismiss = onDismiss,
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

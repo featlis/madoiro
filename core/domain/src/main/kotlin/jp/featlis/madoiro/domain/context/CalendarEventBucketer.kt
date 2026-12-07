@@ -11,6 +11,7 @@ import java.time.ZoneOffset
  * semantics for Android all-day events so yesterday's events never leak into today.
  */
 object CalendarEventBucketer {
+    private const val MILLIS_PER_DAY = 86_400_000L
 
     fun bucketEvents(
         events: List<CalendarEventItem>,
@@ -34,7 +35,19 @@ object CalendarEventBucketer {
                 val rawEndDate = Instant.ofEpochMilli(event.endMillis)
                     .atZone(ZoneOffset.UTC)
                     .toLocalDate()
-                val endDateExclusive = if (rawEndDate.isAfter(startDate)) rawEndDate else startDate.plusDays(1)
+                val adjustedEndDate = if (
+                    event.endMillis > event.startMillis &&
+                    event.endMillis % MILLIS_PER_DAY != 0L
+                ) {
+                    rawEndDate.plusDays(1)
+                } else {
+                    rawEndDate
+                }
+                val endDateExclusive = if (adjustedEndDate.isAfter(startDate)) {
+                    adjustedEndDate
+                } else {
+                    startDate.plusDays(1)
+                }
 
                 if (!today.isBefore(startDate) && today.isBefore(endDateExclusive)) {
                     todayBucket.add(event)
@@ -43,10 +56,19 @@ object CalendarEventBucketer {
                     tomorrowBucket.add(event)
                 }
             } else {
-                if (event.startMillis < tomorrowStartMillis && event.endMillis > todayStartMillis) {
+                val inToday = if (event.startMillis == event.endMillis) {
+                    event.startMillis in todayStartMillis until tomorrowStartMillis
+                } else {
+                    event.startMillis < tomorrowStartMillis && event.endMillis > todayStartMillis
+                }
+                if (inToday) {
                     todayBucket.add(event)
                 }
-                if (event.startMillis < dayAfterTomorrowStartMillis && event.endMillis > tomorrowStartMillis) {
+
+                // Tomorrow bucket strictly includes events starting on tomorrow (cross-midnight stays in today only).
+                val inTomorrow = event.startMillis >= tomorrowStartMillis &&
+                    event.startMillis < dayAfterTomorrowStartMillis
+                if (inTomorrow) {
                     tomorrowBucket.add(event)
                 }
             }

@@ -5,13 +5,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 /**
  * Reads coarse location strictly on-demand in foreground when ACCESS_COARSE_LOCATION is granted.
@@ -35,17 +39,19 @@ class CoarseLocationProvider(
 
         val lastKnown = bestRecentLastKnownLocation(manager)
         if (lastKnown != null) {
-            return lastKnown.latitude to lastKnown.longitude
+            return roundCoordinates(lastKnown)
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val provider = pickActiveProvider(manager) ?: return null
-            val current = withTimeoutOrNull(CURRENT_LOCATION_TIMEOUT_MS) {
+        val provider = pickActiveProvider(manager) ?: return null
+        val current = withTimeoutOrNull(CURRENT_LOCATION_TIMEOUT_MS) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 requestOneShotLocationApi30(manager, provider)
+            } else {
+                requestOneShotLocationLegacy(manager, provider)
             }
-            if (current != null && isValidCoordinate(current)) {
-                return current.latitude to current.longitude
-            }
+        }
+        if (current != null && isValidCoordinate(current)) {
+            return roundCoordinates(current)
         }
 
         return null
@@ -105,6 +111,46 @@ class CoarseLocationProvider(
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @SuppressLint("MissingPermission")
+    private suspend fun requestOneShotLocationLegacy(
+        manager: LocationManager,
+        provider: String,
+    ): Location? {
+        return suspendCancellableCoroutine { cont ->
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    runCatching { manager.removeUpdates(this) }
+                    if (cont.isActive) {
+                        cont.resume(location)
+                    }
+                }
+
+                @Deprecated("Deprecated in API 29")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+            cont.invokeOnCancellation {
+                runCatching { manager.removeUpdates(listener) }
+            }
+            runCatching {
+                manager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+            }.onFailure {
+                runCatching { manager.removeUpdates(listener) }
+                if (cont.isActive) {
+                    cont.resume(null)
+                }
+            }
+        }
+    }
+
+    private fun roundCoordinates(location: Location): Pair<Double, Double> {
+        val lat = (location.latitude * 100.0).roundToInt() / 100.0
+        val lon = (location.longitude * 100.0).roundToInt() / 100.0
+        return lat to lon
     }
 
     private fun isValidCoordinate(location: Location): Boolean {
