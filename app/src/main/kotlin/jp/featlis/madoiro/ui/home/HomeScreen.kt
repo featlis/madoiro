@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -1574,8 +1576,23 @@ private fun ClockAndDateBlock(
 ) {
     val clockAlpha = if (isAmbient && !ambientClockEmphasis) 0.42f else 1f
     val dateAlpha = if (isAmbient && !ambientClockEmphasis) 0.28f else 1f
+    val protectionAlpha = if (isAmbient) 0f else palette.textProtectionScrimAlpha.coerceIn(0f, 0.85f)
+    val protectionColor = Color(palette.scrimArgb)
     Column(
-        modifier = modifier.clockBacklightGlow(
+        modifier = modifier
+            .drawBehind {
+                if (protectionAlpha > 0.001f && size.width > 0f && size.height > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.18f to protectionColor.copy(alpha = protectionAlpha),
+                            0.84f to protectionColor.copy(alpha = protectionAlpha),
+                            1.0f to Color.Transparent,
+                        ),
+                    )
+                }
+            }
+            .clockBacklightGlow(
             palette = palette,
             nonAmbientLightAlpha = nonAmbientLightAlpha,
             breathProvider = clockGlowBreathProvider,
@@ -1691,11 +1708,25 @@ private fun NextStepLine(
     onClick: () -> Unit,
 ) {
     val lineText = nextStepInfo?.headline ?: "今日の予定・天気を確認"
+    val protectionAlpha = if (isAmbient) 0f else palette.textProtectionScrimAlpha.coerceIn(0f, 0.85f)
+    val protectionColor = Color(palette.scrimArgb)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(nonAmbientUiAlpha)
             .heightIn(min = 48.dp)
+            .drawBehind {
+                if (protectionAlpha > 0.001f && size.width > 0f && size.height > 0f) {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.20f to protectionColor.copy(alpha = protectionAlpha),
+                            0.80f to protectionColor.copy(alpha = protectionAlpha),
+                            1.0f to Color.Transparent,
+                        ),
+                    )
+                }
+            }
             .clip(RoundedCornerShape(MadoiroShapeTokens.TileCorner))
             .clickable(
                 enabled = !isAmbient,

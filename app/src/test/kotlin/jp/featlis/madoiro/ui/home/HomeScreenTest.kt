@@ -418,7 +418,7 @@ class HomeScreenTest {
         }
 
         // BEPPU_BAY hides wallpaper sliders and reset button
-        assertEquals(0, composeRule.onAllNodesWithText("壁紙の明るさ").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("背景の明暗").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("時間帯オーバーレイの濃さ").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("標準に戻す").fetchSemanticsNodes().size)
 
@@ -433,7 +433,7 @@ class HomeScreenTest {
         composeRule.onNodeWithText("端末の壁紙写真").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("壁紙の明るさ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("背景の明暗").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("時間帯オーバーレイの濃さ").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("標準に戻す").performScrollTo().performClick()
         composeRule.waitForIdle()

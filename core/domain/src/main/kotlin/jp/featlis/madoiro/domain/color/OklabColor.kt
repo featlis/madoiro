@@ -26,6 +26,7 @@ object OklabColor {
     }
 
     fun linearChannelToSrgb(linear: Double): Double {
+        if (!linear.isFinite() || linear <= 0.0) return 0.0
         val clamped = linear.coerceIn(0.0, 1.0)
         return if (clamped <= 0.0031308) {
             12.92 * clamped
@@ -55,22 +56,27 @@ object OklabColor {
     }
 
     fun oklabToArgb(oklab: Oklab, alpha01: Double = 1.0): Int {
-        val lRoot = oklab.l + 0.3963377774 * oklab.a + 0.2158037573 * oklab.b
-        val mRoot = oklab.l - 0.1055613458 * oklab.a - 0.0638541728 * oklab.b
-        val sRoot = oklab.l - 0.0894841775 * oklab.a - 1.2914855480 * oklab.b
+        val safeL = if (oklab.l.isFinite()) oklab.l.coerceIn(0.0, 1.0) else 0.0
+        val safeA = if (oklab.a.isFinite()) oklab.a else 0.0
+        val safeB = if (oklab.b.isFinite()) oklab.b else 0.0
+
+        val lRoot = safeL + 0.3963377774 * safeA + 0.2158037573 * safeB
+        val mRoot = safeL - 0.1055613458 * safeA - 0.0638541728 * safeB
+        val sRoot = safeL - 0.0894841775 * safeA - 1.2914855480 * safeB
 
         val l = lRoot * lRoot * lRoot
         val m = mRoot * mRoot * mRoot
         val s = sRoot * sRoot * sRoot
 
-        val rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
-        val gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
-        val bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+        val rLin = (+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s).coerceIn(0.0, 1.0)
+        val gLin = (-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s).coerceIn(0.0, 1.0)
+        val bLin = (-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s).coerceIn(0.0, 1.0)
 
         val r = (linearChannelToSrgb(rLin) * 255.0).roundToInt().coerceIn(0, 255)
         val g = (linearChannelToSrgb(gLin) * 255.0).roundToInt().coerceIn(0, 255)
         val b = (linearChannelToSrgb(bLin) * 255.0).roundToInt().coerceIn(0, 255)
-        val a = (alpha01.coerceIn(0.0, 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+        val safeAlpha = if (alpha01.isFinite()) alpha01.coerceIn(0.0, 1.0) else 1.0
+        val a = (safeAlpha * 255.0).roundToInt().coerceIn(0, 255)
         return ArgbColor.argb(a, r, g, b)
     }
 

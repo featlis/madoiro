@@ -55,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -100,6 +101,12 @@ enum class SettingsSubScreen {
     ROOT,
     FAVORITES_MANAGER,
     HIDDEN_APPS,
+}
+
+internal fun resolveSettingsMicaColors(palette: ResolvedScenePalette): Pair<Color, Color> {
+    val base = Color(palette.cardSurfaceArgb).copy(alpha = 0.97f)
+    val sceneTint = Color(palette.skyMidArgb).copy(alpha = 0.05f)
+    return base to sceneTint
 }
 
 @Composable
@@ -171,10 +178,13 @@ fun SettingsScreen(
                 horizonYRatio = if (isLandscape) 0.46f else 0.42f,
             )
         }
+        val (micaBase, micaTint) = resolveSettingsMicaColors(palette)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(palette.scrimArgb).copy(alpha = if (showBackdrop) 0.44f else 0.52f))
+                .background(micaBase)
+                .background(micaTint)
+                .testTag("settings_opaque_backdrop")
                 .clickable(
                     interactionSource = backdropInteraction,
                     indication = null,

@@ -1,5 +1,6 @@
 package jp.featlis.madoiro.ui.light
 
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -8,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -127,12 +129,19 @@ fun BeppuBayBackdrop(
                     } else {
                         null
                     }
+                    val isPositiveBrightness = !isBeppuBay && palette.wallpaperBrightness > 0.001f
                     val brightnessVeilColor = when {
                         isBeppuBay -> Color.Transparent
                         palette.wallpaperBrightness < -0.001f ->
                             Color.Black.copy(alpha = (-palette.wallpaperBrightness).coerceIn(0f, 0.50f))
-                        palette.wallpaperBrightness > 0.001f ->
-                            Color.White.copy(alpha = palette.wallpaperBrightness.coerceIn(0f, 0.50f))
+                        isPositiveBrightness ->
+                            Color(0xFFFFF8EC).copy(
+                                alpha = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    (palette.wallpaperBrightness * 0.55f).coerceIn(0f, 0.28f)
+                                } else {
+                                    (palette.wallpaperBrightness * 0.36f).coerceIn(0f, 0.18f)
+                                },
+                            )
                         else -> Color.Transparent
                     }
 
@@ -196,10 +205,16 @@ fun BeppuBayBackdrop(
                             }
                         } else {
                             if (brightnessVeilColor.alpha > 0.001f) {
+                                val positiveBlend = if (isPositiveBrightness && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    BlendMode.Softlight
+                                } else {
+                                    BlendMode.SrcOver
+                                }
                                 drawRect(
                                     color = brightnessVeilColor,
                                     topLeft = Offset.Zero,
                                     size = size,
+                                    blendMode = positiveBlend,
                                 )
                             }
                             washBrush?.let {

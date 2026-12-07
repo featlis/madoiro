@@ -15,6 +15,7 @@ class WallpaperToneRepository(
 ) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
     private var colorsListener: Any? = null
 
     fun readCurrentSample(): WallpaperBackdropSample {

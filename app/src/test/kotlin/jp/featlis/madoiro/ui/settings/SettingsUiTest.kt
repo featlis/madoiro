@@ -8,10 +8,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
@@ -444,7 +446,7 @@ class SettingsUiTest {
         }
 
         // Hidden under BEPPU_BAY
-        assertEquals(0, composeRule.onAllNodesWithText("壁紙の明るさ").fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodesWithText("背景の明暗").fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodesWithText("時間帯オーバーレイの濃さ").fetchSemanticsNodes().size)
 
         // Select light color mode and ambient clock emphasis
@@ -458,12 +460,98 @@ class SettingsUiTest {
         composeRule.onNodeWithText("端末の壁紙写真").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("壁紙の明るさ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("背景の明暗").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("時間帯オーバーレイの濃さ").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("0%: そのまま 〜 100%: 濃く").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("0% に近づけると壁紙が鮮明になりますが、文字が見えにくくなる場合があります").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("標準に戻す").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         assertEquals(0f, appearanceSettings.wallpaperBrightness, 0.0001f)
         assertEquals(0.50f, appearanceSettings.wallpaperOverlayOpacity, 0.0001f)
+    }
+
+    @Test
+    fun `wallpaper sliders commit only onValueChangeFinished and settings backdrop stays opaque`() {
+        var appearanceSettings by mutableStateOf(
+            AppearanceSettings(
+                sceneMode = SceneMode.MORNING,
+                backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                wallpaperBrightness = 0f,
+                wallpaperOverlayOpacity = 0.50f,
+            ),
+        )
+        var brightnessCommits = 0
+        var opacityCommits = 0
+        lateinit var resolvedPalette: jp.featlis.madoiro.domain.color.ResolvedScenePalette
+
+        composeRule.setContent {
+            val palette = ScenePaletteResolver.resolve(480, appearanceSettings)
+            resolvedPalette = palette
+            SettingsScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                subScreen = SettingsSubScreen.ROOT,
+                appearanceSettings = appearanceSettings,
+                contextSettings = ContextSettings(),
+                favoriteApps = emptyList(),
+                hiddenApps = emptyList(),
+                probeResult = sampleProbe(),
+                iconCache = null,
+                iconLoader = null,
+                iconCacheMetrics = null,
+                isDebug = false,
+                animationsEnabled = false,
+                onClose = {},
+                onSelectSubScreen = {},
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onSelectMonochromeIcons = {},
+                onSelectWallpaperBrightness = { b ->
+                    brightnessCommits++
+                    appearanceSettings = appearanceSettings.copy(wallpaperBrightness = b)
+                },
+                onSelectWallpaperOverlayOpacity = { o ->
+                    opacityCommits++
+                    appearanceSettings = appearanceSettings.copy(wallpaperOverlayOpacity = o)
+                },
+                onEnterAmbientPreview = {},
+                onSelectWeatherLocationMode = {},
+                onSelectFixedCityId = {},
+                onSaveCustomCity = { _, _, _ -> },
+                onSelectSwipeDownAction = {},
+                onSelectDrawerViewMode = {},
+                onOpenFavoritesPicker = {},
+                onReorderFavorites = {},
+                onToggleFavorite = {},
+                onUnhideApp = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+            )
+        }
+
+        val (micaBase, _) = resolveSettingsMicaColors(resolvedPalette)
+        assertTrue("Settings Mica backdrop alpha (${micaBase.alpha}) must be >= 0.95f", micaBase.alpha >= 0.95f)
+        composeRule.onNodeWithTag("settings_opaque_backdrop").assertIsDisplayed()
+
+        // Drag brightness slider smoothly with multiple intermediate move steps -> commit happens ONLY once on release!
+        composeRule.onNodeWithTag("slider_wallpaper_brightness").performScrollTo()
+        composeRule.onNodeWithTag("slider_wallpaper_brightness").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(-width * 0.15f, 0f))
+            moveBy(androidx.compose.ui.geometry.Offset(-width * 0.15f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, brightnessCommits)
+        assertTrue(appearanceSettings.wallpaperBrightness < 0f)
+        assertEquals(0, opacityCommits)
     }
 }

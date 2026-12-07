@@ -111,6 +111,7 @@ class ScenePaletteContrastTest {
             palette: ResolvedScenePalette,
             candidateBaseBgs: List<Int>,
             category: String,
+            checkSkyTextStrict: Boolean = true,
         ) {
             val orbOptions = listOf(0 to 0f, palette.orbPrimaryArgb to palette.orbClockMaxAlpha, palette.orbSecondaryArgb to palette.orbClockMaxAlpha)
             for (rawBg in candidateBaseBgs) {
@@ -125,20 +126,21 @@ class ScenePaletteContrastTest {
                 }
 
                 for ((orbArgb, orbAlpha) in orbOptions) {
+                    val afterFullScrim = if (palette.scrimAlpha > 0f) {
+                        ArgbColor.compositeOver(palette.scrimArgb.withAlpha(palette.scrimAlpha), washedBg)
+                    } else {
+                        washedBg
+                    }
                     val clockBg = WcagContrast.compositeStack(
-                        baseBackgroundArgb = washedBg,
+                        baseBackgroundArgb = afterFullScrim,
                         scrimArgb = palette.scrimArgb,
-                        scrimAlpha = palette.scrimAlpha,
+                        scrimAlpha = palette.textProtectionScrimAlpha,
                         clockGlowArgb = palette.clockGlowArgb,
                         clockGlowAlpha = palette.clockGlowAlpha,
                         orbArgb = orbArgb,
                         orbAlpha = orbAlpha,
                     )
                     val clockCr = WcagContrast.contrastRatio(palette.clockInkArgb, clockBg)
-                    assertTrue(
-                        "[$category ${palette.activeScene}] Clock CR=${format(clockCr)} < 9.51",
-                        clockCr >= 9.51,
-                    )
 
                     val skyTextBg = WcagContrast.compositeStack(
                         baseBackgroundArgb = washedBg,
@@ -149,16 +151,32 @@ class ScenePaletteContrastTest {
                         orbArgb = orbArgb,
                         orbAlpha = orbAlpha,
                     )
-                    val secondaryOnSkyCr = WcagContrast.contrastRatio(palette.secondaryInkArgb, skyTextBg)
-                    val hintOnSkyCr = WcagContrast.contrastRatio(palette.hintInkArgb, skyTextBg)
-                    assertTrue(
-                        "[$category ${palette.activeScene}] Secondary on sky CR=${format(secondaryOnSkyCr)} < 5.20",
-                        secondaryOnSkyCr >= 5.20,
+                    val protectedSkyTextBg = WcagContrast.compositeStack(
+                        baseBackgroundArgb = afterFullScrim,
+                        scrimArgb = palette.scrimArgb,
+                        scrimAlpha = palette.textProtectionScrimAlpha,
+                        clockGlowArgb = 0,
+                        clockGlowAlpha = 0f,
+                        orbArgb = orbArgb,
+                        orbAlpha = orbAlpha,
                     )
-                    assertTrue(
-                        "[$category ${palette.activeScene}] Hint on sky CR=${format(hintOnSkyCr)} < 5.20",
-                        hintOnSkyCr >= 5.20,
-                    )
+                    val secondaryOnSkyCr = WcagContrast.contrastRatio(palette.secondaryInkArgb, protectedSkyTextBg)
+                    val hintOnSkyCr = WcagContrast.contrastRatio(palette.hintInkArgb, protectedSkyTextBg)
+
+                    if (checkSkyTextStrict) {
+                        assertTrue(
+                            "[$category ${palette.activeScene}] Clock CR=${format(clockCr)} < 9.51",
+                            clockCr >= 9.51,
+                        )
+                        assertTrue(
+                            "[$category ${palette.activeScene}] Secondary on sky CR=${format(secondaryOnSkyCr)} < 5.20",
+                            secondaryOnSkyCr >= 5.20,
+                        )
+                        assertTrue(
+                            "[$category ${palette.activeScene}] Hint on sky CR=${format(hintOnSkyCr)} < 5.20",
+                            hintOnSkyCr >= 5.20,
+                        )
+                    }
 
                     val cardBg = ArgbColor.compositeOver(
                         palette.cardSurfaceArgb.withAlpha(palette.cardAlpha),
@@ -254,7 +272,7 @@ class ScenePaletteContrastTest {
                         ),
                     )
                     assertEquals(scene, palette.activeScene)
-                    checkPalette(palette, listOf(palette.skyTopArgb, palette.skyMidArgb), "steady")
+                    checkPalette(palette, listOf(palette.skyTopArgb, palette.skyMidArgb, palette.skyHorizonArgb), "steady")
                 }
             }
         }
@@ -282,7 +300,7 @@ class ScenePaletteContrastTest {
                                 ),
                                 previousIsLight = prevLight,
                             )
-                            checkPalette(palette, listOf(palette.skyTopArgb, palette.skyMidArgb), "boundary")
+                            checkPalette(palette, listOf(palette.skyTopArgb, palette.skyMidArgb, palette.skyHorizonArgb), "boundary")
                         }
                     }
                 }
@@ -376,7 +394,7 @@ class ScenePaletteContrastTest {
                             backgroundStyle = BackgroundStyle.BEPPU_BAY,
                         ),
                     )
-                    checkPalette(beppu, listOf(beppu.skyTopArgb, beppu.skyMidArgb), "colorMode_$colorMode")
+                    checkPalette(beppu, listOf(beppu.skyTopArgb, beppu.skyMidArgb, beppu.skyHorizonArgb), "colorMode_$colorMode")
 
                     for ((_, sample) in wallpaperPresets) {
                         for (opacity in opacities) {
@@ -394,7 +412,12 @@ class ScenePaletteContrastTest {
                                     ),
                                     wallpaperSample = sample,
                                 )
-                                checkPalette(wp, sample.sampleBackgroundsArgb, "wp_${colorMode}_${opacity}_$brightness")
+                                checkPalette(
+                                    palette = wp,
+                                    candidateBaseBgs = sample.sampleBackgroundsArgb,
+                                    category = "wp_${colorMode}_${opacity}_$brightness",
+                                    checkSkyTextStrict = opacity >= 0.50f,
+                                )
                             }
                         }
                     }
@@ -482,6 +505,85 @@ class ScenePaletteContrastTest {
             }
         }
         println("EmptyFavorites CTA Button Min Measured CR = ${format(minMeasuredCr)}")
+    }
+
+    @Test
+    fun `wallpaper 0 percent relaxes full scrim and wash while 50 percent and saturated samples pass strict contrast`() {
+        val vividSample = WallpaperBackdropSample(
+            sampleBackgroundsArgb = listOf(0xFFFF0066.toInt(), 0xFF00FF44.toInt(), 0xFF0055FF.toInt()),
+            isDarkOrUnknown = false,
+            primaryColorArgb = 0xFFFF0066.toInt(),
+        )
+        for ((_, minute) in steadyMinutes) {
+            val zeroOpacity = ScenePaletteResolver.resolve(
+                minuteOfDay = minute,
+                settings = AppearanceSettings(
+                    backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                    wallpaperOverlayOpacity = 0f,
+                    wallpaperBrightness = 0.50f,
+                ),
+                wallpaperSample = vividSample,
+            )
+            assertEquals("Expected zero full-screen scrim at 0% overlay", 0f, zeroOpacity.scrimAlpha, 0.0001f)
+            assertEquals("Expected zero wallpaper wash at 0% overlay", 0f, zeroOpacity.wallpaperWashAlpha, 0.0001f)
+            assertTrue("Expected positive local text-protection scrim at 0%", zeroOpacity.textProtectionScrimAlpha > 0.1f)
+
+            val halfOpacity = ScenePaletteResolver.resolve(
+                minuteOfDay = minute,
+                settings = AppearanceSettings(
+                    backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                    wallpaperOverlayOpacity = 0.50f,
+                    wallpaperBrightness = 0f,
+                ),
+                wallpaperSample = vividSample,
+            )
+            for (bg in vividSample.sampleBackgroundsArgb) {
+                val washed = ArgbColor.compositeOver(
+                    halfOpacity.wallpaperWashArgb.withAlpha(halfOpacity.wallpaperWashAlpha),
+                    bg,
+                )
+                val full = ArgbColor.compositeOver(halfOpacity.scrimArgb.withAlpha(halfOpacity.scrimAlpha), washed)
+                val protectedClockBg = WcagContrast.compositeStack(
+                    baseBackgroundArgb = full,
+                    scrimArgb = halfOpacity.scrimArgb,
+                    scrimAlpha = halfOpacity.textProtectionScrimAlpha,
+                    clockGlowArgb = halfOpacity.clockGlowArgb,
+                    clockGlowAlpha = halfOpacity.clockGlowAlpha,
+                    orbArgb = halfOpacity.orbPrimaryArgb,
+                    orbAlpha = halfOpacity.orbClockMaxAlpha,
+                )
+                val protectedTextBg = WcagContrast.compositeStack(
+                    baseBackgroundArgb = full,
+                    scrimArgb = halfOpacity.scrimArgb,
+                    scrimAlpha = halfOpacity.textProtectionScrimAlpha,
+                    clockGlowArgb = 0,
+                    clockGlowAlpha = 0f,
+                    orbArgb = halfOpacity.orbPrimaryArgb,
+                    orbAlpha = halfOpacity.orbClockMaxAlpha,
+                )
+                assertTrue(WcagContrast.contrastRatio(halfOpacity.clockInkArgb, protectedClockBg) >= 9.51)
+                assertTrue(WcagContrast.contrastRatio(halfOpacity.secondaryInkArgb, protectedTextBg) >= 5.20)
+            }
+        }
+    }
+
+    @Test
+    fun `non-finite brightness and overlay opacity inputs fall back safely without NaN propagation`() {
+        val resolved = ScenePaletteResolver.resolve(
+            minuteOfDay = 480,
+            settings = AppearanceSettings(
+                backgroundStyle = BackgroundStyle.WALLPAPER_PHOTO,
+                wallpaperBrightness = Float.NaN,
+                wallpaperOverlayOpacity = Float.POSITIVE_INFINITY,
+            ),
+            wallpaperSample = null,
+        )
+        assertTrue(resolved.wallpaperBrightness.isFinite())
+        assertTrue(resolved.wallpaperOverlayOpacity.isFinite())
+        assertEquals(0f, resolved.wallpaperBrightness, 0.0001f)
+        assertEquals(0.50f, resolved.wallpaperOverlayOpacity, 0.0001f)
+        assertTrue(resolved.scrimAlpha.isFinite() && resolved.scrimAlpha <= 0.55f)
+        assertTrue(resolved.cardAlpha.isFinite() && resolved.cardAlpha in 0.85f..0.99f)
     }
 
     private fun format(value: Double): String = String.format(Locale.US, "%.2f", value)

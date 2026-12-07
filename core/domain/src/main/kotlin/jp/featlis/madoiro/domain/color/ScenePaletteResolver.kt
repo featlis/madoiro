@@ -38,6 +38,7 @@ data class ResolvedScenePalette(
     val orbSeaMaxAlpha: Float,
     val scrimArgb: Int,
     val scrimAlpha: Float,
+    val textProtectionScrimAlpha: Float,
     val wallpaperWashArgb: Int,
     val wallpaperWashAlpha: Float,
     val clockGlowArgb: Int,
@@ -312,12 +313,16 @@ object ScenePaletteResolver {
     fun sceneForMinute(minuteOfDay: Int): TimeScene {
         val m = normalizeMinute(minuteOfDay)
         return when {
-            m in 300 until 390 -> TimeScene.DAWN
-            m in 390 until 600 -> TimeScene.MORNING
-            m in 600 until 960 -> TimeScene.DAY
-            m in 960 until 1110 -> TimeScene.EVENING
+            m in TimeScene.DAWN.startMinuteOfDay until TimeScene.MORNING.startMinuteOfDay -> TimeScene.DAWN
+            m in TimeScene.MORNING.startMinuteOfDay until TimeScene.DAY.startMinuteOfDay -> TimeScene.MORNING
+            m in TimeScene.DAY.startMinuteOfDay until TimeScene.EVENING.startMinuteOfDay -> TimeScene.DAY
+            m in TimeScene.EVENING.startMinuteOfDay until TimeScene.NIGHT.startMinuteOfDay -> TimeScene.EVENING
             else -> TimeScene.NIGHT
         }
+    }
+
+    private fun Float.finiteOrDefault(default: Float, min: Float, max: Float): Float {
+        return if (isFinite()) coerceIn(min, max) else default
     }
 
     fun resolve(
@@ -331,8 +336,8 @@ object ScenePaletteResolver {
             settings.copy(wallpaperBrightness = 0f, wallpaperOverlayOpacity = 1f)
         } else {
             settings.copy(
-                wallpaperBrightness = settings.wallpaperBrightness.coerceIn(-0.50f, 0.50f),
-                wallpaperOverlayOpacity = settings.wallpaperOverlayOpacity.coerceIn(0f, 1f),
+                wallpaperBrightness = settings.wallpaperBrightness.finiteOrDefault(0f, -0.50f, 0.50f),
+                wallpaperOverlayOpacity = settings.wallpaperOverlayOpacity.finiteOrDefault(0.50f, 0f, 1f),
             )
         }
         val cacheKey = buildCacheKey(normalizedMinute, normalizedSettings, wallpaperSample, previousIsLight)
@@ -422,11 +427,16 @@ object ScenePaletteResolver {
         }
         val wallpaperWashArgb = skyMid
 
-        val candidateBackgrounds = when (normalizedSettings.backgroundStyle) {
+        val candidateSkyBackgrounds = when (normalizedSettings.backgroundStyle) {
             BackgroundStyle.BEPPU_BAY -> listOf(skyTop, skyMid)
             BackgroundStyle.WALLPAPER_PHOTO -> {
+                val unknownFallback = if (domSpec.scene.isLight) {
+                    listOf(0xFFDED8CE.toInt(), 0xFFB8C2C6.toInt())
+                } else {
+                    listOf(0xFF28303D.toInt(), 0xFF424A56.toInt())
+                }
                 val raw = wallpaperSample?.sampleBackgroundsArgb?.takeIf { it.isNotEmpty() }
-                    ?: listOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt())
+                    ?: unknownFallback
                 raw.map { bg ->
                     val brightened = applyWallpaperBrightness(bg, effectiveBrightness)
                     if (wallpaperWashAlpha > 0f) {
@@ -437,6 +447,10 @@ object ScenePaletteResolver {
                 }
             }
         }
+        val expandedTextCandidates = when (normalizedSettings.backgroundStyle) {
+            BackgroundStyle.BEPPU_BAY -> listOf(skyTop, skyMid, skyHorizon)
+            BackgroundStyle.WALLPAPER_PHOTO -> candidateSkyBackgrounds
+        }
 
         val baseScrimAlpha = when (normalizedSettings.backgroundStyle) {
             BackgroundStyle.BEPPU_BAY -> domSpec.baseScrimAlpha
@@ -445,7 +459,7 @@ object ScenePaletteResolver {
 
         if (normalizedSettings.lightColorMode != LightColorMode.TIME_SCENE) {
             val safeCap = solveSafeClockGlowCap(
-                candidateBaseBackgrounds = candidateBackgrounds,
+                candidateBaseBackgrounds = expandedTextCandidates,
                 scrimArgb = domSpec.scrim,
                 clockInkArgb = domSpec.clockInk,
                 secondaryInkArgb = domSpec.secondaryInk,
@@ -459,8 +473,8 @@ object ScenePaletteResolver {
             orbClockMaxAlpha = safeCap.second
         }
 
-        val scrimAlpha = ContrastGuard.solveMinScrimAlpha(
-            candidateBaseBackgrounds = candidateBackgrounds,
+        val solvedPrimaryScrim = ContrastGuard.solveMinScrimAlpha(
+            candidateBaseBackgrounds = candidateSkyBackgrounds,
             scrimArgb = domSpec.scrim,
             baseScrimAlpha = baseScrimAlpha,
             clockInkArgb = domSpec.clockInk,
@@ -472,11 +486,83 @@ object ScenePaletteResolver {
             orbClockAlpha = orbClockMaxAlpha,
         )
 
-        val cardAlpha = when {
-            normalizedSettings.backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO &&
-                domSpec.scene.isLight &&
-                (wallpaperSample == null || wallpaperSample.isDarkOrUnknown) -> 0.97f
-            else -> 0.90f
+        val scrimAlpha: Float
+        val textProtectionScrimAlpha: Float
+        when (normalizedSettings.backgroundStyle) {
+            BackgroundStyle.BEPPU_BAY -> {
+                scrimAlpha = solvedPrimaryScrim
+                val afterPrimaryScrim = expandedTextCandidates.map { bg ->
+                    if (scrimAlpha > 0f) ArgbColor.compositeOver(domSpec.scrim.withAlpha(scrimAlpha), bg) else bg
+                }
+                val extraLocal = ContrastGuard.solveMinScrimAlpha(
+                    candidateBaseBackgrounds = afterPrimaryScrim,
+                    scrimArgb = domSpec.scrim,
+                    baseScrimAlpha = 0f,
+                    clockInkArgb = domSpec.clockInk,
+                    secondaryInkArgb = domSpec.secondaryInk,
+                    hintInkArgb = domSpec.hintInk,
+                    clockGlowArgb = effectiveClockGlowColor,
+                    clockGlowAlpha = clockGlowAlpha,
+                    orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+                    orbClockAlpha = orbClockMaxAlpha,
+                )
+                textProtectionScrimAlpha = extraLocal.coerceIn(0f, 0.85f)
+            }
+            BackgroundStyle.WALLPAPER_PHOTO -> {
+                when {
+                    effectiveOverlayOpacity <= 0.001f -> {
+                        // Decision 3: Wallpaper 0% prioritizes wallpaper visibility; zero full-screen scrim/wash,
+                        // keeping a gentle local text-protection gradient behind clock and next-step.
+                        scrimAlpha = 0f
+                        textProtectionScrimAlpha = 0.28f
+                    }
+                    effectiveOverlayOpacity < 0.50f -> {
+                        val fullCap = (effectiveOverlayOpacity * 0.85f).coerceIn(0f, 0.425f)
+                        scrimAlpha = solvedPrimaryScrim.coerceAtMost(fullCap)
+                        val afterPrimaryScrim = expandedTextCandidates.map { bg ->
+                            if (scrimAlpha > 0f) ArgbColor.compositeOver(domSpec.scrim.withAlpha(scrimAlpha), bg) else bg
+                        }
+                        val localNeeded = ContrastGuard.solveMinScrimAlpha(
+                            candidateBaseBackgrounds = afterPrimaryScrim,
+                            scrimArgb = domSpec.scrim,
+                            baseScrimAlpha = 0.24f,
+                            clockInkArgb = domSpec.clockInk,
+                            secondaryInkArgb = domSpec.secondaryInk,
+                            hintInkArgb = domSpec.hintInk,
+                            clockGlowArgb = effectiveClockGlowColor,
+                            clockGlowAlpha = clockGlowAlpha,
+                            orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+                            orbClockAlpha = orbClockMaxAlpha,
+                        )
+                        textProtectionScrimAlpha = localNeeded.coerceAtMost(0.42f)
+                    }
+                    else -> {
+                        val isUnknownSample = wallpaperSample == null
+                        val fullCap = if (isUnknownSample) {
+                            minOf(0.55f, effectiveOverlayOpacity * 0.85f)
+                        } else {
+                            (effectiveOverlayOpacity * 0.85f).coerceIn(0.425f, 0.85f)
+                        }
+                        scrimAlpha = solvedPrimaryScrim.coerceAtMost(fullCap)
+                        val afterPrimaryScrim = expandedTextCandidates.map { bg ->
+                            if (scrimAlpha > 0f) ArgbColor.compositeOver(domSpec.scrim.withAlpha(scrimAlpha), bg) else bg
+                        }
+                        val localNeeded = ContrastGuard.solveMinScrimAlpha(
+                            candidateBaseBackgrounds = afterPrimaryScrim,
+                            scrimArgb = domSpec.scrim,
+                            baseScrimAlpha = 0f,
+                            clockInkArgb = domSpec.clockInk,
+                            secondaryInkArgb = domSpec.secondaryInk,
+                            hintInkArgb = domSpec.hintInk,
+                            clockGlowArgb = effectiveClockGlowColor,
+                            clockGlowAlpha = clockGlowAlpha,
+                            orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+                            orbClockAlpha = orbClockMaxAlpha,
+                        )
+                        textProtectionScrimAlpha = localNeeded.coerceIn(0f, ContrastGuard.MAX_SCRIM_ALPHA)
+                    }
+                }
+            }
         }
 
         val accentPair = when (normalizedSettings.accentPreference) {
@@ -487,6 +573,29 @@ object ScenePaletteResolver {
         }
         val accentArgb = if (domSpec.scene.isLight) accentPair.lightAccentArgb else accentPair.darkAccentArgb
         val onAccentArgb = if (domSpec.scene.isLight) accentPair.lightOnAccentArgb else accentPair.darkOnAccentArgb
+
+        val baseCardAlpha = when {
+            normalizedSettings.backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO &&
+                domSpec.scene.isLight &&
+                (wallpaperSample == null || wallpaperSample.isDarkOrUnknown) -> 0.97f
+            normalizedSettings.backgroundStyle == BackgroundStyle.WALLPAPER_PHOTO -> 0.92f
+            else -> 0.90f
+        }
+        val cardAlpha = solveMinCardAlpha(
+            candidateBaseBackgrounds = expandedTextCandidates,
+            scrimArgb = domSpec.scrim,
+            scrimAlpha = scrimAlpha,
+            orbCandidatesArgb = listOf(orbPrimary, orbSecondary),
+            orbClockAlpha = orbClockMaxAlpha,
+            cardSurfaceArgb = domSpec.cardSurface,
+            baseCardAlpha = baseCardAlpha,
+            bodyInkArgb = domSpec.bodyInk,
+            secondaryInkArgb = domSpec.secondaryInk,
+            hintInkArgb = domSpec.hintInk,
+            accentArgb = accentArgb,
+            matchedRowLayer1Argb = orbPrimary.withAlpha(0.14f),
+            matchedRowLayer2Argb = accentArgb.withAlpha(0.18f),
+        )
 
         val resolved = ResolvedScenePalette(
             activeScene = domSpec.scene,
@@ -509,6 +618,7 @@ object ScenePaletteResolver {
             orbSeaMaxAlpha = orbSeaMaxAlpha,
             scrimArgb = domSpec.scrim,
             scrimAlpha = scrimAlpha,
+            textProtectionScrimAlpha = textProtectionScrimAlpha,
             wallpaperWashArgb = wallpaperWashArgb,
             wallpaperWashAlpha = wallpaperWashAlpha,
             clockGlowArgb = effectiveClockGlowColor,
@@ -542,12 +652,67 @@ object ScenePaletteResolver {
         brightness: Float,
     ): Int {
         val opaqueBg = backgroundArgb.opaque()
-        val clamped = brightness.coerceIn(-0.50f, 0.50f)
+        val clamped = brightness.finiteOrDefault(0f, -0.50f, 0.50f)
         return when {
             clamped < -0.001f -> ArgbColor.compositeOver(0xFF000000.toInt().withAlpha(-clamped), opaqueBg)
-            clamped > 0.001f -> ArgbColor.compositeOver(0xFFFFFFFF.toInt().withAlpha(clamped), opaqueBg)
+            clamped > 0.001f -> ArgbColor.compositeOver(0xFFFFF8EC.toInt().withAlpha((clamped * 0.36f).coerceIn(0f, 0.18f)), opaqueBg)
             else -> opaqueBg
         }
+    }
+
+    private fun solveMinCardAlpha(
+        candidateBaseBackgrounds: List<Int>,
+        scrimArgb: Int,
+        scrimAlpha: Float,
+        orbCandidatesArgb: List<Int>,
+        orbClockAlpha: Float,
+        cardSurfaceArgb: Int,
+        baseCardAlpha: Float,
+        bodyInkArgb: Int,
+        secondaryInkArgb: Int,
+        hintInkArgb: Int,
+        accentArgb: Int,
+        matchedRowLayer1Argb: Int,
+        matchedRowLayer2Argb: Int,
+    ): Float {
+        val start = baseCardAlpha.coerceIn(0.85f, 0.99f)
+        fun cardPasses(alpha: Float): Boolean {
+            for (bg in candidateBaseBackgrounds) {
+                for (orb in orbCandidatesArgb) {
+                    val skyBg = WcagContrast.compositeStack(
+                        baseBackgroundArgb = bg,
+                        scrimArgb = scrimArgb,
+                        scrimAlpha = scrimAlpha,
+                        clockGlowArgb = 0,
+                        clockGlowAlpha = 0f,
+                        orbArgb = orb,
+                        orbAlpha = orbClockAlpha,
+                    )
+                    val cardBg = ArgbColor.compositeOver(cardSurfaceArgb.withAlpha(alpha), skyBg).opaque()
+                    if (WcagContrast.contrastRatio(bodyInkArgb, cardBg) < ContrastGuard.MIN_SECONDARY_CONTRAST ||
+                        WcagContrast.contrastRatio(secondaryInkArgb, cardBg) < ContrastGuard.MIN_SECONDARY_CONTRAST ||
+                        WcagContrast.contrastRatio(hintInkArgb, cardBg) < ContrastGuard.MIN_SECONDARY_CONTRAST ||
+                        WcagContrast.contrastRatio(accentArgb, cardBg) < 4.55
+                    ) {
+                        return false
+                    }
+                    val row1 = ArgbColor.compositeOver(matchedRowLayer1Argb, cardBg)
+                    val rowBg = ArgbColor.compositeOver(matchedRowLayer2Argb, row1).opaque()
+                    if (WcagContrast.contrastRatio(bodyInkArgb, rowBg) < ContrastGuard.MIN_SECONDARY_CONTRAST) {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+        if (cardPasses(start)) return start
+        var low = start
+        var high = 0.99f
+        repeat(10) {
+            val mid = (low + high) * 0.5f
+            if (cardPasses(mid)) high = mid else low = mid
+        }
+        return high
     }
 
     private fun buildCacheKey(
