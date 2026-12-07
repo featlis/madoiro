@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
+import jp.featlis.madoiro.ui.light.coloredGlowShadow
+import jp.featlis.madoiro.ui.light.fluentSurface
 import jp.featlis.madoiro.domain.context.NextStepRuleEngine
 import jp.featlis.madoiro.domain.model.CalendarEventItem
 import jp.featlis.madoiro.domain.model.CalendarReadResult
@@ -227,11 +230,15 @@ fun NextStepDetailSheet(
                     val heightPx = if (sheetHeightPx > 0) sheetHeightPx.toFloat() else size.height
                     translationY = -(1f - clampedReveal) * heightPx + dragDismissOffsetY.value
                 }
-                .background(color = cardBg, shape = sheetShape)
-                .border(
-                    width = 1.dp,
-                    color = secondaryInk.copy(alpha = 0.18f),
+                .coloredGlowShadow(
+                    glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.24f),
+                    cornerRadius = MadoiroShapeTokens.OuterCorner,
+                    elevation = 12.dp,
+                )
+                .fluentSurface(
+                    palette = palette,
                     shape = sheetShape,
+                    variant = FluentSurfaceVariant.ACRYLIC_SHEET,
                 ),
         ) {
             Box(

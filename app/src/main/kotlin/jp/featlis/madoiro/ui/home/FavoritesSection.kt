@@ -70,8 +70,10 @@ import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.ui.drawer.AppIconTile
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
+import jp.featlis.madoiro.ui.light.fluentSurface
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
@@ -333,6 +335,7 @@ private fun FavoriteAppRow(
             color = accent,
             bounded = true,
             animationsEnabled = animationsEnabled,
+            cornerRadius = MadoiroShapeTokens.CardCorner,
         )
     }
 
@@ -381,8 +384,17 @@ private fun FavoriteAppRow(
                     b.bottom.roundToInt(),
                 )
             }
+            .coloredGlowShadow(
+                glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.16f),
+                cornerRadius = MadoiroShapeTokens.CardCorner,
+                elevation = 4.dp,
+            )
+            .fluentSurface(
+                palette = palette,
+                shape = shape,
+                variant = FluentSurfaceVariant.ACRYLIC_CARD,
+            )
             .clip(shape)
-            .background(cardColor)
             .then(
                 if (bloomAlpha.value > 0.001f) {
                     Modifier.background(
@@ -397,7 +409,6 @@ private fun FavoriteAppRow(
                     Modifier
                 },
             )
-            .border(1.dp, borderColor, shape)
             .then(
                 if (!isReorderMode) {
                     Modifier.combinedClickable(
@@ -577,10 +588,10 @@ fun EmptyFavoritesGuideCard(
         )
     }
 
+    val cardShape = RoundedCornerShape(MadoiroShapeTokens.CardCorner)
     Surface(
-        shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner),
-        color = cardColor,
-        border = BorderStroke(1.dp, borderColor),
+        shape = cardShape,
+        color = Color.Transparent,
         modifier = modifier
             .fillMaxWidth()
             .alpha(nonAmbientUiAlpha)
@@ -588,6 +599,11 @@ fun EmptyFavoritesGuideCard(
                 glowColor = accent.copy(alpha = 0.24f),
                 cornerRadius = MadoiroShapeTokens.CardCorner,
                 elevation = 8.dp,
+            )
+            .fluentSurface(
+                palette = palette,
+                shape = cardShape,
+                variant = FluentSurfaceVariant.ACRYLIC_CARD,
             ),
     ) {
         Column(
@@ -676,6 +692,7 @@ private fun FavoriteIconTile(
             color = accent,
             bounded = true,
             animationsEnabled = animationsEnabled,
+            cornerRadius = MadoiroShapeTokens.CardCorner,
         )
     }
     var tileBounds by remember { mutableStateOf<Rect?>(null) }
@@ -696,9 +713,17 @@ private fun FavoriteIconTile(
                     tileBounds = nextRect
                 }
             }
+            .coloredGlowShadow(
+                glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.16f),
+                cornerRadius = MadoiroShapeTokens.CardCorner,
+                elevation = 4.dp,
+            )
+            .fluentSurface(
+                palette = palette,
+                shape = shape,
+                variant = FluentSurfaceVariant.ACRYLIC_CARD,
+            )
             .clip(shape)
-            .background(cardColor)
-            .border(1.dp, borderColor, shape)
             .combinedClickable(
                 enabled = !isAmbient,
                 interactionSource = interactionSource,

@@ -20,17 +20,34 @@ fun Modifier.coloredGlowShadow(
     if (elevation <= 0.dp || glowColor.alpha <= 0.001f) return this
 
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        this.shadow(
-            elevation = elevation,
-            shape = RoundedCornerShape(cornerRadius),
-            clip = false,
-            ambientColor = glowColor,
-            spotColor = glowColor,
-        )
+        val shape = RoundedCornerShape(cornerRadius)
+        val ambientShadow = Color.Black.copy(alpha = (glowColor.alpha * 0.65f).coerceIn(0.08f, 0.24f))
+        this
+            .shadow(
+                elevation = (elevation * 0.55f).coerceAtLeast(2.dp),
+                shape = shape,
+                clip = false,
+                ambientColor = ambientShadow,
+                spotColor = ambientShadow,
+            )
+            .shadow(
+                elevation = elevation,
+                shape = shape,
+                clip = false,
+                ambientColor = glowColor,
+                spotColor = glowColor,
+            )
     } else {
         this.drawBehind {
-            val baseAlpha = (glowColor.alpha * 0.24f).coerceIn(0f, 0.35f)
+            val baseAlpha = (glowColor.alpha * 0.26f).coerceIn(0f, 0.38f)
             val radiusPx = cornerRadius.toPx()
+            val ambientSpread = elevation.toPx() * 0.45f
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.14f),
+                topLeft = Offset(-ambientSpread * 0.35f, ambientSpread * 0.25f),
+                size = Size(size.width + ambientSpread * 0.7f, size.height + ambientSpread * 0.7f),
+                cornerRadius = CornerRadius(radiusPx + ambientSpread * 0.35f, radiusPx + ambientSpread * 0.35f),
+            )
             val layers = 3
             for (layer in layers downTo 1) {
                 val spread = (elevation.toPx() * 0.35f * layer)

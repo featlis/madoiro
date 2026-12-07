@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -90,6 +91,7 @@ import jp.featlis.madoiro.ui.home.AMBIENT_CLOCK_EMPHASIS_OPTIONS
 import jp.featlis.madoiro.ui.home.LIGHT_COLOR_MODE_OPTIONS
 import jp.featlis.madoiro.ui.home.WallpaperAdjustmentControls
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
+import jp.featlis.madoiro.ui.light.FluentNoiseTileCache
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
@@ -179,11 +181,17 @@ fun SettingsScreen(
             )
         }
         val (micaBase, micaTint) = resolveSettingsMicaColors(palette)
+        val micaNoiseBrush = remember(palette.isLight) {
+            FluentNoiseTileCache.brushForScene(isLight = palette.isLight)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(micaBase)
-                .background(micaTint)
+                .drawBehind {
+                    drawRect(micaBase)
+                    drawRect(micaTint)
+                    drawRect(micaNoiseBrush)
+                }
                 .testTag("settings_opaque_backdrop")
                 .clickable(
                     interactionSource = backdropInteraction,

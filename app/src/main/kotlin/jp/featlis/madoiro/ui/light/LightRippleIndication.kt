@@ -6,14 +6,18 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -23,6 +27,7 @@ data class LightRippleIndication(
     private val color: Color,
     private val bounded: Boolean = true,
     private val animationsEnabled: Boolean = true,
+    private val cornerRadius: Dp = 18.dp,
 ) : IndicationNodeFactory {
 
     override fun create(interactionSource: InteractionSource): DelegatableNode {
@@ -31,6 +36,7 @@ data class LightRippleIndication(
             color = color,
             bounded = bounded,
             animationsEnabled = animationsEnabled,
+            cornerRadius = cornerRadius,
         )
     }
 
@@ -39,6 +45,7 @@ data class LightRippleIndication(
         private val color: Color,
         private val bounded: Boolean,
         private val animationsEnabled: Boolean,
+        private val cornerRadius: Dp,
     ) : Modifier.Node(), DrawModifierNode {
 
         private val radiusProgress = Animatable(0f)
@@ -114,17 +121,31 @@ data class LightRippleIndication(
             val currentRadius = (maxRadius * radiusProgress.value).coerceAtLeast(1f)
 
             if (bounded) {
+                val cornerPx = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) * 0.5f)
+                val borderRadius = (currentRadius * 0.92f).coerceAtLeast(1f)
                 clipRect {
                     drawCircle(
                         brush = Brush.radialGradient(
                             0.0f to color.copy(alpha = alpha),
-                            0.75f to color.copy(alpha = alpha * 0.55f),
+                            0.72f to color.copy(alpha = alpha * 0.52f),
                             1.0f to Color.Transparent,
                             center = center,
                             radius = currentRadius,
                         ),
                         radius = currentRadius,
                         center = center,
+                    )
+                    // Fluent Reveal Highlight: illuminate the rounded perimeter near the press point.
+                    drawRoundRect(
+                        brush = Brush.radialGradient(
+                            0.0f to Color.White.copy(alpha = (alpha * 2.2f).coerceIn(0f, 0.72f)),
+                            0.45f to color.copy(alpha = (alpha * 2.4f).coerceIn(0f, 0.78f)),
+                            1.0f to Color.Transparent,
+                            center = center,
+                            radius = borderRadius,
+                        ),
+                        cornerRadius = CornerRadius(cornerPx, cornerPx),
+                        style = Stroke(width = 1.5.dp.toPx()),
                     )
                 }
             } else {

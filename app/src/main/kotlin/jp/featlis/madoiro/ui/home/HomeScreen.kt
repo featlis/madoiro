@@ -124,6 +124,7 @@ import jp.featlis.madoiro.ui.drawer.DrawerOverlay
 import jp.featlis.madoiro.ui.drawer.FavoritesPickerSheet
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
 import jp.featlis.madoiro.ui.light.DriftingLightOrbs
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
 import jp.featlis.madoiro.ui.light.HomeLightPhases
 import jp.featlis.madoiro.ui.light.HorizonLightRibbon
 import jp.featlis.madoiro.ui.light.LightRippleIndication
@@ -131,6 +132,9 @@ import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.light.clockBacklightGlow
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
 import jp.featlis.madoiro.ui.light.flowingLightBorder
+import jp.featlis.madoiro.ui.light.fluentBehindSheetBlur
+import jp.featlis.madoiro.ui.light.fluentSurface
+import jp.featlis.madoiro.ui.light.rememberFluentBlurJankGuard
 import jp.featlis.madoiro.ui.light.rememberHomeLightPhases
 import jp.featlis.madoiro.ui.light.shouldRunHomeLightAnimation
 import jp.featlis.madoiro.ui.onboarding.FirstLaunchHomeGuideOverlay
@@ -586,31 +590,58 @@ fun HomeScreen(
                 label = "horizon_y_ratio",
             )
 
-            Box(
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                // Layer 1: Beppu Bay backdrop or Wallpaper wash + protective scrim (full screen)
-                BeppuBayBackdrop(
-                    palette = palette,
-                    horizonYRatio = horizonYRatio,
-                    seaPathPhaseProvider = lightPhases.seaPathPhase,
-                )
-
-                // Layer 2: Drifting light orbs (vanish in ambient)
-                DriftingLightOrbs(
-                    palette = palette,
-                    allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
-                    nonAmbientLightAlpha = nonAmbientLightAlpha,
-                    phaseProvider = lightPhases.orbPhase,
-                )
-            }
-
-            // Layer 3: Main UI inside safeDrawingPadding
             val favoritesAction = onPrimaryFavoritesClick ?: onOpenFavoritesPicker
             val searchAction = onSearchBarClick ?: onOpenSearch
             val tuneAction: () -> Unit = onOpenSettings
 
-            Crossfade(
+            val hasModalSheetForBlur = isNextStepDetailOpen ||
+                detailProgress.value > 0.05f ||
+                isFavoritesPickerOpen ||
+                actionSheetApp != null
+            val modalBlurProgress by animateFloatAsState(
+                targetValue = if (hasModalSheetForBlur) 1f else 0f,
+                animationSpec = if (animationsEnabled) {
+                    tween(durationMillis = 180, easing = MadoiroMotionEasing)
+                } else {
+                    snap()
+                },
+                label = "modal_behind_sheet_blur",
+            )
+            val blurJankGuard = rememberFluentBlurJankGuard(
+                isBlurring = hasModalSheetForBlur && animationsEnabled && palette.lightMotion != LightMotion.OFF,
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .fluentBehindSheetBlur(
+                        blurProgress = { modalBlurProgress },
+                        animationsEnabled = animationsEnabled,
+                        lightMotion = palette.lightMotion,
+                        jankGuard = blurJankGuard,
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    // Layer 1: Beppu Bay backdrop or Wallpaper wash + protective scrim (full screen)
+                    BeppuBayBackdrop(
+                        palette = palette,
+                        horizonYRatio = horizonYRatio,
+                        seaPathPhaseProvider = lightPhases.seaPathPhase,
+                    )
+
+                    // Layer 2: Drifting light orbs (vanish in ambient)
+                    DriftingLightOrbs(
+                        palette = palette,
+                        allowInfiniteAnimations = motionEnvironment.allowInfiniteAnimations,
+                        nonAmbientLightAlpha = nonAmbientLightAlpha,
+                        phaseProvider = lightPhases.orbPhase,
+                    )
+                }
+
+                // Layer 3: Main UI inside safeDrawingPadding
+                Crossfade(
                 targetState = isLandscape,
                 animationSpec = if (animationsEnabled) {
                     tween(durationMillis = 180, easing = MadoiroMotionEasing)
@@ -751,6 +782,7 @@ fun HomeScreen(
                         onReorderDragStateChanged = { isReorderDragging = it },
                     )
                 }
+            }
             }
 
             if (isDrawerOpen || drawerProgress.value > 0.001f) {
@@ -1771,6 +1803,7 @@ private fun SearchEntryBar(
             color = Color(palette.orbPrimaryArgb),
             bounded = true,
             animationsEnabled = animationsEnabled,
+            cornerRadius = MadoiroShapeTokens.OuterCorner,
         )
     }
 
@@ -1780,12 +1813,16 @@ private fun SearchEntryBar(
             .alpha(nonAmbientUiAlpha)
             .heightIn(min = 48.dp)
             .coloredGlowShadow(
-                glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.26f),
+                glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.28f),
                 cornerRadius = MadoiroShapeTokens.OuterCorner,
                 elevation = 8.dp,
             )
+            .fluentSurface(
+                palette = palette,
+                shape = shape,
+                variant = FluentSurfaceVariant.ACRYLIC_CARD,
+            )
             .clip(shape)
-            .background(cardColor, shape)
             .flowingLightBorder(
                 colors = spectrumColors,
                 phaseProvider = borderPhaseProvider,

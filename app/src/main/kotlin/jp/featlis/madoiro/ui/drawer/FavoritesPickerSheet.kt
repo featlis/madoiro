@@ -52,6 +52,9 @@ import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
+import jp.featlis.madoiro.ui.light.coloredGlowShadow
+import jp.featlis.madoiro.ui.light.fluentSurface
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -110,8 +113,16 @@ fun FavoritesPickerSheet(
                 .widthIn(max = 600.dp)
                 .heightIn(max = maxSheetHeight)
                 .graphicsLayer { translationY = dragOffsetY.value }
-                .background(color = cardBg, shape = sheetShape)
-                .border(1.dp, secondaryInk.copy(alpha = 0.18f), sheetShape),
+                .coloredGlowShadow(
+                    glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.24f),
+                    cornerRadius = MadoiroShapeTokens.OuterCorner,
+                    elevation = 12.dp,
+                )
+                .fluentSurface(
+                    palette = palette,
+                    shape = sheetShape,
+                    variant = FluentSurfaceVariant.ACRYLIC_SHEET,
+                ),
         ) {
             Box(
                 modifier = Modifier

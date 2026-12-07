@@ -774,4 +774,37 @@ class DrawerAndSearchUiTest {
         composeRule.onNodeWithTag("search_top_match").assertIsDisplayed()
         composeRule.onNodeWithText("Chrome").assertIsDisplayed()
     }
+
+    @Test
+    fun `search border animation pauses after 5s idle timeout and resumes on input`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+
+        composeRule.setContent {
+            SearchOverlay(
+                apps = sampleCorpus(),
+                palette = palette,
+                monochromeIcons = false,
+                iconCache = null,
+                iconLoader = null,
+                animationsEnabled = true,
+                allowInfiniteAnimations = true,
+                isLoadingApps = false,
+                onClose = {},
+                onLaunchApp = { _, _ -> },
+                onLongPressApp = {},
+            )
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_bar_animated").assertExists()
+
+        composeRule.mainClock.advanceTimeBy(5_200L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_bar_paused").assertExists()
+
+        composeRule.onNodeWithTag("search_input").performTextInput("ch")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("search_bar_animated").assertExists()
+    }
 }

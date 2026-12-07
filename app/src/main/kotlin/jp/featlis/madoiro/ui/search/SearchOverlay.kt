@@ -52,9 +52,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
+import jp.featlis.madoiro.ui.light.fluentSurface
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -83,6 +87,8 @@ import jp.featlis.madoiro.ui.theme.MadoiroMotionEasing
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+internal const val SEARCH_BORDER_IDLE_TIMEOUT_MS = 5_000L
 
 @Composable
 fun SearchOverlay(
@@ -130,7 +136,17 @@ fun SearchOverlay(
         }
     }
 
-    val isSearchLightAnimated = allowInfiniteAnimations && palette.lightMotion == LightMotion.DRIFT
+    var isBorderIdlePaused by remember { mutableStateOf(false) }
+    LaunchedEffect(inputPulseCounter, query, allowInfiniteAnimations, palette.lightMotion) {
+        isBorderIdlePaused = false
+        if (allowInfiniteAnimations && palette.lightMotion == LightMotion.DRIFT) {
+            delay(SEARCH_BORDER_IDLE_TIMEOUT_MS)
+            isBorderIdlePaused = true
+        }
+    }
+    val isSearchLightAnimated = allowInfiniteAnimations &&
+        palette.lightMotion == LightMotion.DRIFT &&
+        !isBorderIdlePaused
     val searchBorderPhaseProvider: () -> Float
     if (isSearchLightAnimated) {
         val searchTransition = rememberInfiniteTransition(label = "madoiro_search_light")
@@ -194,19 +210,23 @@ fun SearchOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
+                    .testTag(if (isSearchLightAnimated) "search_bar_animated" else "search_bar_paused")
                     .coloredGlowShadow(
-                        glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.28f),
+                        glowColor = Color(palette.orbPrimaryArgb).copy(alpha = 0.34f),
                         cornerRadius = MadoiroShapeTokens.OuterCorner,
-                        elevation = 8.dp,
+                        elevation = 10.dp,
                     )
-                    .clip(searchShape)
-                    .background(cardColor, searchShape)
+                    .fluentSurface(
+                        palette = palette,
+                        shape = searchShape,
+                        variant = FluentSurfaceVariant.ACRYLIC_CARD,
+                    )
                     .flowingLightBorder(
                         colors = spectrumColors,
                         phaseProvider = searchBorderPhaseProvider,
                         cornerRadius = MadoiroShapeTokens.OuterCorner,
                         strokeWidth = 1.5.dp,
-                        alpha = if (palette.lightMotion == LightMotion.OFF) 0.50f else 0.85f,
+                        alpha = if (palette.lightMotion == LightMotion.OFF) 0.50f else 0.90f,
                         isAnimated = isSearchLightAnimated,
                     )
                     .padding(horizontal = 8.dp),
@@ -404,8 +424,12 @@ private fun MatchedAppRow(
             color = Color(palette.accentArgb),
             bounded = true,
             animationsEnabled = animationsEnabled,
+            cornerRadius = MadoiroShapeTokens.CardCorner,
         )
     }
+    val convergenceCoreColor = Color(palette.orbPrimaryCoreArgb)
+    val convergenceAccentColor = Color(palette.accentArgb)
+    val convergenceBlend = if (palette.isLight) BlendMode.SrcOver else BlendMode.Screen
     var rowBounds by remember { mutableStateOf<Rect?>(null) }
 
     val baseModifier = Modifier
@@ -413,33 +437,61 @@ private fun MatchedAppRow(
         .heightIn(min = 48.dp)
         .onGloballyPositioned { coords ->
             val b = coords.boundsInRoot()
-            rowBounds = Rect(
+            val next = Rect(
                 b.left.roundToInt(),
                 b.top.roundToInt(),
                 b.right.roundToInt(),
                 b.bottom.roundToInt(),
             )
+            if (next != rowBounds) {
+                rowBounds = next
+            }
         }
         .then(
             if (isTopMatch) {
                 Modifier
                     .testTag("search_top_match")
                     .coloredGlowShadow(
-                        glowColor = Color(palette.accentArgb).copy(alpha = 0.30f),
+                        glowColor = convergenceAccentColor.copy(alpha = 0.36f),
                         cornerRadius = MadoiroShapeTokens.CardCorner,
-                        elevation = 8.dp,
+                        elevation = 10.dp,
+                    )
+                    .fluentSurface(
+                        palette = palette,
+                        shape = shape,
+                        variant = FluentSurfaceVariant.ACRYLIC_CARD,
                     )
                     .clip(shape)
-                    .background(cardColor)
                     .background(Color(palette.matchedRowLayer1Argb))
                     .background(Color(palette.matchedRowLayer2Argb))
                     .drawBehind {
                         val pulse = topMatchConvergenceProvider().coerceIn(0f, 1f)
-                        val waveAlpha = if (pulse < 0.99f) 0.55f * (1f - (pulse - 0.22f) / 0.78f).coerceIn(0f, 1f) else 0f
-                        if (waveAlpha > 0.01f) {
+                        val progress = ((pulse - 0.22f) / 0.78f).coerceIn(0f, 1f)
+                        val waveAlpha = if (pulse < 0.99f) 0.68f * (1f - progress) else 0f
+                        if (waveAlpha > 0.01f && size.width > 0f && size.height > 0f) {
+                            val focalPoint = Offset(
+                                x = size.width * (0.14f + 0.36f * progress),
+                                y = size.height * 0.5f,
+                            )
+                            val burstRadius = maxOf(size.width, size.height) * (0.28f + 0.85f * progress)
+                            drawRoundRect(
+                                brush = Brush.radialGradient(
+                                    0.0f to Color.White.copy(alpha = (waveAlpha * 0.65f).coerceIn(0f, 0.90f)),
+                                    0.32f to convergenceCoreColor.copy(alpha = (waveAlpha * 0.52f).coerceIn(0f, 0.85f)),
+                                    0.68f to convergenceAccentColor.copy(alpha = (waveAlpha * 0.25f).coerceIn(0f, 0.60f)),
+                                    1.0f to Color.Transparent,
+                                    center = focalPoint,
+                                    radius = burstRadius,
+                                ),
+                                cornerRadius = CornerRadius(
+                                    MadoiroShapeTokens.CardCorner.toPx(),
+                                    MadoiroShapeTokens.CardCorner.toPx(),
+                                ),
+                                blendMode = convergenceBlend,
+                            )
                             drawRoundRect(
                                 brush = convergenceBrush,
-                                alpha = waveAlpha,
+                                alpha = waveAlpha * 0.6f,
                                 cornerRadius = CornerRadius(
                                     MadoiroShapeTokens.CardCorner.toPx(),
                                     MadoiroShapeTokens.CardCorner.toPx(),
@@ -451,15 +503,18 @@ private fun MatchedAppRow(
                         colors = spectrumColors,
                         phaseProvider = borderPhaseProvider,
                         cornerRadius = MadoiroShapeTokens.CardCorner,
-                        strokeWidth = 1.5.dp,
-                        alpha = if (palette.lightMotion == LightMotion.OFF) 0.55f else 0.88f,
+                        strokeWidth = 1.6.dp,
+                        alpha = if (palette.lightMotion == LightMotion.OFF) 0.55f else 0.94f,
                         isAnimated = isBorderAnimated,
                     )
             } else {
                 Modifier
+                    .fluentSurface(
+                        palette = palette,
+                        shape = shape,
+                        variant = FluentSurfaceVariant.ACRYLIC_CARD,
+                    )
                     .clip(shape)
-                    .background(cardColor)
-                    .border(width = 1.dp, color = secondaryInk.copy(alpha = 0.22f), shape = shape)
             },
         )
         .combinedClickable(

@@ -77,7 +77,9 @@ import jp.featlis.madoiro.domain.model.AppFilter
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import jp.featlis.madoiro.ui.light.BeppuBayBackdrop
+import jp.featlis.madoiro.ui.light.FluentSurfaceVariant
 import jp.featlis.madoiro.ui.light.LightRippleIndication
+import jp.featlis.madoiro.ui.light.fluentSurface
 import jp.featlis.madoiro.ui.theme.MadoiroIcons
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 import kotlinx.coroutines.launch
@@ -315,14 +317,19 @@ fun DrawerOverlay(
                     )
                 }
 
+                val drawerSearchShape = RoundedCornerShape(MadoiroShapeTokens.OuterCorner)
                 Surface(
-                    shape = RoundedCornerShape(MadoiroShapeTokens.OuterCorner),
-                    color = cardColor,
-                    border = BorderStroke(1.dp, secondaryInk.copy(alpha = 0.25f)),
+                    shape = drawerSearchShape,
+                    color = Color.Transparent,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(MadoiroShapeTokens.OuterCorner))
+                        .fluentSurface(
+                            palette = palette,
+                            shape = drawerSearchShape,
+                            variant = FluentSurfaceVariant.ACRYLIC_CARD,
+                        )
+                        .clip(drawerSearchShape)
                         .clickable(role = Role.Button, onClick = onOpenSearch),
                 ) {
                     Row(
