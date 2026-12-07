@@ -206,4 +206,34 @@ class UserSettingsStoreTest {
         assertEquals(0, mirrorPrefs.all.size)
         assertEquals(AppearanceSettings(), store.appearanceSettings.first())
     }
+
+    @Test
+    fun `homeFavoritesViewMode persists across DataStore and sync mirror`() = runTest {
+        val file = tempFolder.newFile("fav_mode_madoiro_settings.preferences_pb")
+        file.delete()
+        val dataStore = PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            scope = backgroundScope,
+            produceFile = { file },
+        )
+        val mirrorPrefs = RuntimeEnvironment.getApplication()
+            .getSharedPreferences("test_fav_mode_mirror", Context.MODE_PRIVATE)
+        mirrorPrefs.edit().clear().commit()
+
+        val store = UserSettingsStore(dataStore, mirrorPrefs)
+        assertEquals(
+            jp.featlis.madoiro.domain.model.HomeFavoritesViewMode.LIST,
+            store.appearanceSettings.first().homeFavoritesViewMode,
+        )
+
+        store.setHomeFavoritesViewMode(jp.featlis.madoiro.domain.model.HomeFavoritesViewMode.ICON_ONLY)
+        assertEquals(
+            jp.featlis.madoiro.domain.model.HomeFavoritesViewMode.ICON_ONLY,
+            store.appearanceSettings.first().homeFavoritesViewMode,
+        )
+        assertEquals(
+            jp.featlis.madoiro.domain.model.HomeFavoritesViewMode.ICON_ONLY,
+            store.readInitialAppearanceSync().homeFavoritesViewMode,
+        )
+    }
 }

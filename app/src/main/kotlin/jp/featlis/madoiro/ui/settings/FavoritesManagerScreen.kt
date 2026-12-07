@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +42,7 @@ import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.ui.drawer.AppIconTile
 import jp.featlis.madoiro.ui.theme.MadoiroShapeTokens
 
@@ -55,6 +58,8 @@ fun FavoritesManagerScreen(
     onToggleFavorite: (AppEntry) -> Unit,
     modifier: Modifier = Modifier,
     maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
+    homeFavoritesViewMode: HomeFavoritesViewMode = HomeFavoritesViewMode.LIST,
+    onSelectHomeFavoritesViewMode: (HomeFavoritesViewMode) -> Unit = {},
 ) {
     val bodyInk = Color(palette.bodyInkArgb)
     val secondaryInk = Color(palette.secondaryInkArgb)
@@ -86,6 +91,43 @@ fun FavoritesManagerScreen(
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Text(text = "アプリを選ぶ", fontWeight = FontWeight.Medium)
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                HomeFavoritesViewMode.LIST to "名前付き",
+                HomeFavoritesViewMode.ICON_ONLY to "アイコンのみ",
+            ).forEach { (mode, label) ->
+                val isSelected = mode == homeFavoritesViewMode
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectHomeFavoritesViewMode(mode) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(MadoiroShapeTokens.TileCorner),
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) accent else secondaryInk.copy(alpha = 0.28f),
+                    ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = Color.Transparent,
+                        labelColor = bodyInk,
+                        selectedContainerColor = accent.copy(alpha = 0.16f),
+                        selectedLabelColor = bodyInk,
+                    ),
+                    label = {
+                        Text(
+                            text = if (isSelected) "✓ $label" else label,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                        )
+                    },
+                )
             }
         }
 

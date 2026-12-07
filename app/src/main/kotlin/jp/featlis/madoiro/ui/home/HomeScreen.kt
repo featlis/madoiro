@@ -37,8 +37,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -81,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import jp.featlis.madoiro.data.db.AppStateRepository
 import jp.featlis.madoiro.data.haptics.MadoiroHaptics
 import jp.featlis.madoiro.data.icon.AppIconCache
@@ -98,6 +101,7 @@ import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
@@ -169,6 +173,9 @@ fun HomeScreen(
     onPrimaryFavoritesClick: (() -> Unit)? = null,
     onSearchBarClick: (() -> Unit)? = null,
     favoriteApps: List<AppEntry> = emptyList(),
+    recentApps: List<AppEntry> = emptyList(),
+    recentHighlightSlot0Trigger: Int = 0,
+    onRecentSlot0BoundsChanged: (Rect?) -> Unit = {},
     allApps: List<AppEntry> = emptyList(),
     hiddenApps: List<AppEntry> = emptyList(),
     maxFavorites: Int = AppStateRepository.DEFAULT_MAX_FAVORITES,
@@ -203,6 +210,7 @@ fun HomeScreen(
     onOpenAppInfo: (AppEntry) -> Unit = {},
     onRequestUninstall: (AppEntry) -> Unit = {},
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit = {},
+    onSelectHomeFavoritesViewMode: (HomeFavoritesViewMode) -> Unit = {},
     onSelectDrawerFilter: (AppFilter) -> Unit = {},
     onSelectMonochromeIcons: (Boolean) -> Unit = {},
     onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
@@ -623,11 +631,16 @@ fun HomeScreen(
                         palette = palette,
                         formattedTime = formattedTime,
                         formattedDate = formattedDate,
+                        availableHeight = availableHeight,
                         clockStyle = MadoiroTypographyTokens.clockLandscape(availableHeight),
                         weatherSnapshot = weatherSnapshot,
                         nextStepInfo = nextStepInfo,
                         zoneId = zoneId,
                         favoriteApps = favoriteApps,
+                        recentApps = recentApps,
+                        homeFavoritesViewMode = appearanceSettings.homeFavoritesViewMode,
+                        recentHighlightSlot0Trigger = recentHighlightSlot0Trigger,
+                        onRecentSlot0BoundsChanged = onRecentSlot0BoundsChanged,
                         monochromeIcons = appearanceSettings.monochromeIcons,
                         iconCache = iconCache,
                         iconLoader = iconLoader,
@@ -684,6 +697,10 @@ fun HomeScreen(
                         nextStepInfo = nextStepInfo,
                         zoneId = zoneId,
                         favoriteApps = favoriteApps,
+                        recentApps = recentApps,
+                        homeFavoritesViewMode = appearanceSettings.homeFavoritesViewMode,
+                        recentHighlightSlot0Trigger = recentHighlightSlot0Trigger,
+                        onRecentSlot0BoundsChanged = onRecentSlot0BoundsChanged,
                         monochromeIcons = appearanceSettings.monochromeIcons,
                         iconCache = iconCache,
                         iconLoader = iconLoader,
@@ -886,6 +903,7 @@ fun HomeScreen(
                     onSaveCustomCity = onSaveCustomCity,
                     onSelectSwipeDownAction = onSelectSwipeDownAction,
                     onSelectDrawerViewMode = onSelectDrawerViewMode,
+                    onSelectHomeFavoritesViewMode = onSelectHomeFavoritesViewMode,
                     onSelectOrientationLock = onSelectOrientationLock,
                     onOpenFavoritesPicker = onOpenFavoritesPicker,
                     onReorderFavorites = onReorderFavorites,
@@ -1152,6 +1170,10 @@ private fun PortraitHomeLayout(
     nextStepInfo: NextStepInfo?,
     zoneId: ZoneId,
     favoriteApps: List<AppEntry>,
+    recentApps: List<AppEntry>,
+    homeFavoritesViewMode: HomeFavoritesViewMode,
+    recentHighlightSlot0Trigger: Int,
+    onRecentSlot0BoundsChanged: (Rect?) -> Unit,
     monochromeIcons: Boolean,
     iconCache: AppIconCache?,
     iconLoader: AppIconLoader?,
@@ -1238,12 +1260,18 @@ private fun PortraitHomeLayout(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(top = 12.dp),
+                .padding(top = 8.dp),
             contentAlignment = Alignment.BottomStart,
         ) {
-            val visibleCount = remember(maxHeight, fontScale, isReorderMode, favoriteApps.size) {
+            val visibleCount = remember(maxWidth, maxHeight, fontScale, isReorderMode, favoriteApps.size, homeFavoritesViewMode) {
                 if (favoriteApps.isEmpty()) {
                     0
+                } else if (homeFavoritesViewMode == HomeFavoritesViewMode.ICON_ONLY && !isReorderMode) {
+                    FavoritesCapacityCalculator.computeGridVisibleCount(
+                        availableHeightDp = maxHeight.value,
+                        availableWidthDp = maxWidth.value,
+                        isLandscapePane = false,
+                    )
                 } else {
                     FavoritesCapacityCalculator.computeVisibleCount(
                         availableHeightDp = maxHeight.value,
@@ -1278,12 +1306,33 @@ private fun PortraitHomeLayout(
                     onLongPressApp = onLongPressApp,
                     onReorderFavorites = onReorderFavorites,
                     onExitReorderMode = onExitReorderMode,
+                    viewMode = homeFavoritesViewMode,
+                    isLandscapePane = false,
                     onReorderDragStateChanged = onReorderDragStateChanged,
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+
+        RecentAppsRow(
+            recentApps = recentApps,
+            palette = palette,
+            monochromeIcons = monochromeIcons,
+            iconCache = iconCache,
+            iconLoader = iconLoader,
+            haptics = haptics,
+            isAmbient = isAmbient,
+            animationsEnabled = animationsEnabled,
+            nonAmbientUiAlpha = nonAmbientUiAlpha,
+            isLandscapePane = false,
+            highlightSlot0Trigger = recentHighlightSlot0Trigger,
+            onLaunchApp = onLaunchApp,
+            onLongPressApp = onLongPressApp,
+            onSlot0BoundsChanged = onRecentSlot0BoundsChanged,
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         SearchEntryBar(
             palette = palette,
@@ -1302,11 +1351,16 @@ private fun LandscapeHomeLayout(
     palette: ResolvedScenePalette,
     formattedTime: String,
     formattedDate: String,
+    availableHeight: Dp,
     clockStyle: TextStyle,
     weatherSnapshot: WeatherSnapshot?,
     nextStepInfo: NextStepInfo?,
     zoneId: ZoneId,
     favoriteApps: List<AppEntry>,
+    recentApps: List<AppEntry>,
+    homeFavoritesViewMode: HomeFavoritesViewMode,
+    recentHighlightSlot0Trigger: Int,
+    onRecentSlot0BoundsChanged: (Rect?) -> Unit,
     monochromeIcons: Boolean,
     iconCache: AppIconCache?,
     iconLoader: AppIconLoader?,
@@ -1330,17 +1384,26 @@ private fun LandscapeHomeLayout(
     onExitReorderMode: () -> Unit,
     onReorderDragStateChanged: (Boolean) -> Unit,
 ) {
+    val compactLandscape = availableHeight < 400.dp
+    val horizonGap = if (compactLandscape) 4.dp else 10.dp
+
     Row(
         modifier = Modifier
             .fillMaxSize()
             .safeDrawingPadding()
-            .padding(start = 20.dp, end = rightRailWidth, top = 12.dp, bottom = 12.dp),
+            .padding(
+                start = 20.dp,
+                end = rightRailWidth,
+                top = if (compactLandscape) 8.dp else 12.dp,
+                bottom = if (compactLandscape) 8.dp else 12.dp,
+            ),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Column(
             modifier = Modifier
                 .weight(0.54f)
                 .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
                 .testTag("landscape_left_pane"),
             verticalArrangement = Arrangement.Center,
         ) {
@@ -1357,10 +1420,12 @@ private fun LandscapeHomeLayout(
                 ambientClockEmphasis = ambientClockEmphasis,
                 clockGlowBreathProvider = lightPhases.clockGlowBreath,
                 onWeatherClick = onOpenNextStepDetail,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(0f),
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(horizonGap))
 
             HorizonLightRibbon(
                 palette = palette,
@@ -1370,6 +1435,7 @@ private fun LandscapeHomeLayout(
                 shimmerPhaseProvider = lightPhases.horizonShimmerPhase,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(1f)
                     .testTag("horizon_light_ribbon"),
             )
 
@@ -1388,7 +1454,7 @@ private fun LandscapeHomeLayout(
             modifier = Modifier
                 .weight(0.46f)
                 .fillMaxHeight(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1410,9 +1476,15 @@ private fun LandscapeHomeLayout(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                val visibleCount = remember(maxHeight, fontScale, isReorderMode, favoriteApps.size) {
+                val visibleCount = remember(maxWidth, maxHeight, fontScale, isReorderMode, favoriteApps.size, homeFavoritesViewMode) {
                     if (favoriteApps.isEmpty()) {
                         0
+                    } else if (homeFavoritesViewMode == HomeFavoritesViewMode.ICON_ONLY && !isReorderMode) {
+                        FavoritesCapacityCalculator.computeGridVisibleCount(
+                            availableHeightDp = maxHeight.value,
+                            availableWidthDp = maxWidth.value,
+                            isLandscapePane = true,
+                        )
                     } else {
                         FavoritesCapacityCalculator.computeVisibleCount(
                             availableHeightDp = maxHeight.value,
@@ -1447,10 +1519,29 @@ private fun LandscapeHomeLayout(
                         onLongPressApp = onLongPressApp,
                         onReorderFavorites = onReorderFavorites,
                         onExitReorderMode = onExitReorderMode,
+                        viewMode = homeFavoritesViewMode,
+                        isLandscapePane = true,
                         onReorderDragStateChanged = onReorderDragStateChanged,
                     )
                 }
             }
+
+            RecentAppsRow(
+                recentApps = recentApps,
+                palette = palette,
+                monochromeIcons = monochromeIcons,
+                iconCache = iconCache,
+                iconLoader = iconLoader,
+                haptics = haptics,
+                isAmbient = isAmbient,
+                animationsEnabled = animationsEnabled,
+                nonAmbientUiAlpha = nonAmbientUiAlpha,
+                isLandscapePane = true,
+                highlightSlot0Trigger = recentHighlightSlot0Trigger,
+                onLaunchApp = onLaunchApp,
+                onLongPressApp = onLongPressApp,
+                onSlot0BoundsChanged = onRecentSlot0BoundsChanged,
+            )
 
             SearchEntryBar(
                 palette = palette,

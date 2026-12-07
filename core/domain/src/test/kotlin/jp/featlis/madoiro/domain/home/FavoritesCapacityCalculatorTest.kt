@@ -52,4 +52,21 @@ class FavoritesCapacityCalculatorTest {
         assertTrue("Expected largePhone >= standardPhone", largePhone >= standardPhone)
         assertEquals(FavoritesCapacityCalculator.MAX_REGISTRATION_LIMIT, largeTablet)
     }
+
+    @Test
+    fun `computeGridColumns and computeGridVisibleCount handle portrait landscape and invalid inputs`() {
+        assertEquals(5, FavoritesCapacityCalculator.computeGridColumns(360f, isLandscapePane = false))
+        assertEquals(5, FavoritesCapacityCalculator.computeGridColumns(300f, isLandscapePane = false))
+        assertEquals(4, FavoritesCapacityCalculator.computeGridColumns(260f, isLandscapePane = false))
+        assertEquals(4, FavoritesCapacityCalculator.computeGridColumns(360f, isLandscapePane = true))
+
+        // Portrait 380w x 200h with 56dp tile + 8dp spacing -> 5 cols * 3 rows = 15
+        assertEquals(15, FavoritesCapacityCalculator.computeGridVisibleCount(200f, 380f, isLandscapePane = false))
+        // Landscape right pane 320w x 160h -> 4 cols * 2 rows = 8 (> 3)
+        assertEquals(8, FavoritesCapacityCalculator.computeGridVisibleCount(160f, 320f, isLandscapePane = true))
+        // Invalid / zero / tiny heights
+        assertEquals(0, FavoritesCapacityCalculator.computeGridVisibleCount(40f, 360f))
+        assertEquals(0, FavoritesCapacityCalculator.computeGridVisibleCount(Float.NaN, 360f))
+        assertEquals(0, FavoritesCapacityCalculator.computeGridVisibleCount(200f, -10f))
+    }
 }

@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
@@ -64,6 +65,7 @@ import jp.featlis.madoiro.domain.context.NextStepRuleEngine
 import jp.featlis.madoiro.domain.home.FavoritesCapacityCalculator
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppFilter
+import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
@@ -75,6 +77,8 @@ import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.recovery.CrashLoopGuard
 import jp.featlis.madoiro.recovery.SafeModeActivity
 import jp.featlis.madoiro.ui.home.HomeScreen
+import jp.featlis.madoiro.ui.home.computeRecentApps
+import jp.featlis.madoiro.ui.home.performRecentFirstLaunch
 import jp.featlis.madoiro.ui.home.rememberAmbientStateController
 import jp.featlis.madoiro.ui.light.rememberMotionEnvironment
 import jp.featlis.madoiro.ui.settings.SettingsSubScreen
@@ -123,6 +127,7 @@ class MainActivity : ComponentActivity() {
     private var liveWeatherSnapshot by mutableStateOf<WeatherSnapshot?>(null)
     private var isRefreshingWeather by mutableStateOf(false)
     private var contextRefreshCounter by mutableIntStateOf(0)
+    private var resumeTriggerCounter by mutableIntStateOf(0)
 
     private lateinit var database: MadoiroDatabase
     private lateinit var settingsStore: UserSettingsStore
@@ -246,6 +251,10 @@ class MainActivity : ComponentActivity() {
                     motionRefreshKey++
                 }
 
+                override fun onResume(owner: LifecycleOwner) {
+                    resumeTriggerCounter++
+                }
+
                 override fun onStop(owner: LifecycleOwner) {
                     wallpaperToneRepository.stop()
                     unregisterTimeAndPowerReceiver()
@@ -320,6 +329,19 @@ class MainActivity : ComponentActivity() {
             }
             val hiddenApps = remember(allApps) {
                 allApps.filter { it.isHidden }
+            }
+            var optimisticRecentKeys by remember { mutableStateOf<List<AppKey>>(emptyList()) }
+            var recentSlot0Bounds by remember { mutableStateOf<Rect?>(null) }
+            var pendingResumeHighlight by remember { mutableStateOf(false) }
+            var recentHighlightSlot0Trigger by remember { mutableIntStateOf(0) }
+            LaunchedEffect(resumeTriggerCounter) {
+                if (pendingResumeHighlight) {
+                    pendingResumeHighlight = false
+                    recentHighlightSlot0Trigger++
+                }
+            }
+            val recentApps = remember(allApps, optimisticRecentKeys) {
+                computeRecentApps(allApps = allApps, optimisticKeys = optimisticRecentKeys)
             }
 
             val minuteOfDay = currentDateTime.hour * 60 + currentDateTime.minute
@@ -545,6 +567,9 @@ class MainActivity : ComponentActivity() {
                 onSelectDrawerViewMode = { mode ->
                     scope.launch { settingsStore.setDrawerViewMode(mode) }
                 },
+                onSelectHomeFavoritesViewMode = { mode ->
+                    scope.launch { settingsStore.setHomeFavoritesViewMode(mode) }
+                },
                 onSelectOrientationLock = { mode ->
                     scope.launch { settingsStore.setOrientationLock(mode) }
                 },
@@ -571,6 +596,9 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 favoriteApps = favoriteApps,
+                recentApps = recentApps,
+                recentHighlightSlot0Trigger = recentHighlightSlot0Trigger,
+                onRecentSlot0BoundsChanged = { recentSlot0Bounds = it },
                 allApps = allApps,
                 hiddenApps = hiddenApps,
                 maxFavorites = maxFavorites,
@@ -613,9 +641,25 @@ class MainActivity : ComponentActivity() {
                     scope.launch { appStateRepository.setFavorites(selectedKeys, maxFavorites) }
                 },
                 onLaunchApp = { app, bounds ->
-                    val launched = launchAppEntry(app, bounds)
-                    if (launched) {
-                        scope.launch { appStateRepository.recordLaunch(app.appKey) }
+                    scope.launch {
+                        performRecentFirstLaunch(
+                            appKey = app.appKey,
+                            tappedBounds = bounds,
+                            getOptimisticKeys = { optimisticRecentKeys },
+                            setOptimisticKeys = { optimisticRecentKeys = it },
+                            closeOverlays = {
+                                isDrawerOpen = false
+                                drawerInitialBucket = null
+                                isSearchOpen = false
+                            },
+                            awaitNextFrame = { withFrameNanos { } },
+                            getSlot0Bounds = { recentSlot0Bounds },
+                            executeLaunch = { launchBounds -> launchAppEntry(app, launchBounds) },
+                            onSuccessRecord = {
+                                pendingResumeHighlight = true
+                                appStateRepository.recordLaunch(app.appKey)
+                            },
+                        )
                     }
                 },
                 onLongPressApp = { app ->

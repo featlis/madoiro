@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,6 +26,7 @@ import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightColorMode
@@ -943,5 +945,237 @@ class HomeScreenTest {
         }
         composeRule.waitForIdle()
         assertEquals(0, drawerOpened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-420dpi")
+    fun `portrait bottom orders Favorites above 56dp RecentAppsRow above SearchEntryBar and reserves slot0 at zero items`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val fav = AppEntry(
+            appKey = AppKey("com.example.fav1", "com.example.fav1.Main", 0L),
+            label = "Fav1",
+            indexBucket = IndexBucketResolver.resolveBucket("Fav1"),
+            isFavorite = true,
+            favoriteOrder = 0,
+        )
+        val recents = (1..5).map { idx ->
+            AppEntry(
+                appKey = AppKey("com.example.rec$idx", "com.example.rec$idx.Main", 0L),
+                label = "Rec$idx",
+                indexBucket = IndexBucketResolver.resolveBucket("Rec$idx"),
+                lastLaunchedAtMs = 1000L - idx,
+            )
+        }
+        var recentState by mutableStateOf<List<AppEntry>>(emptyList())
+        var measuredSlot0: android.graphics.Rect? = null
+        var expectedRowHeightPx = 0f
+
+        composeRule.setContent {
+            expectedRowHeightPx = with(LocalDensity.current) { 56.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = listOf(fav),
+                recentApps = recentState,
+                onRecentSlot0BoundsChanged = { measuredSlot0 = it },
+                allApps = listOf(fav) + recents,
+            )
+        }
+
+        val favBoundsZero = composeRule.onNodeWithText("Fav1").fetchSemanticsNode().boundsInRoot
+        val recentRowBounds = composeRule.onNodeWithTag("recent_apps_row").fetchSemanticsNode().boundsInRoot
+        val searchBounds = composeRule.onNodeWithText("アプリをさがす").fetchSemanticsNode().boundsInRoot
+
+        assertTrue("RecentAppsRow height must stay 56dp even at 0 items", kotlin.math.abs(recentRowBounds.height - expectedRowHeightPx) <= 2f)
+        assertTrue("Slot 0 placeholder must be displayed", composeRule.onNodeWithTag("recent_app_slot_0").fetchSemanticsNode().boundsInRoot.width > 0f)
+        assertTrue("Favorites above RecentAppsRow", favBoundsZero.bottom < recentRowBounds.top)
+        assertTrue("RecentAppsRow above SearchEntryBar", recentRowBounds.bottom < searchBounds.top)
+        assertTrue("Expected slot 0 bounds reported even at 0 items", measuredSlot0 != null && measuredSlot0!!.width() > 0)
+
+        // Populate 5 recent apps -> Favorites position MUST NOT shift vertically; slot 0..4 rendered left-to-right
+        composeRule.runOnIdle { recentState = recents }
+        composeRule.waitForIdle()
+        val favBoundsFive = composeRule.onNodeWithText("Fav1").fetchSemanticsNode().boundsInRoot
+        assertTrue("Favorites must not shift vertically on 0->5 transition", kotlin.math.abs(favBoundsFive.top - favBoundsZero.top) <= 1f)
+        for (i in 0 until 5) {
+            composeRule.onNodeWithTag("recent_app_slot_$i").assertIsDisplayed()
+        }
+        val slot0Left = composeRule.onNodeWithTag("recent_app_slot_0").fetchSemanticsNode().boundsInRoot.left
+        val slot4Left = composeRule.onNodeWithTag("recent_app_slot_4").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Newest slot 0 must be left of older slot 4", slot0Left < slot4Left)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w320dp-h640dp-420dpi")
+    fun `narrow screen adapts RecentAppsRow to 4 items`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val recents = (1..5).map { idx ->
+            AppEntry(
+                appKey = AppKey("com.example.rec$idx", "com.example.rec$idx.Main", 0L),
+                label = "Rec$idx",
+                indexBucket = IndexBucketResolver.resolveBucket("Rec$idx"),
+                lastLaunchedAtMs = 1000L - idx,
+            )
+        }
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                recentApps = recents,
+                allApps = recents,
+            )
+        }
+
+        composeRule.onNodeWithTag("recent_app_slot_3").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("recent_app_slot_4").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w720dp-h360dp-land")
+    fun `landscape ICON_ONLY favorites displays more than 3 items and keeps HorizonLightRibbon cleanly inside bounds`() {
+        val settings = AppearanceSettings(
+            sceneMode = SceneMode.MORNING,
+            homeFavoritesViewMode = HomeFavoritesViewMode.ICON_ONLY,
+        )
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val favs = (1..10).map { i ->
+            AppEntry(
+                appKey = AppKey("com.example.fav$i", "com.example.fav$i.Main", 0L),
+                label = "Fav$i",
+                indexBucket = IndexBucketResolver.resolveBucket("Fav$i"),
+                isFavorite = true,
+                favoriteOrder = i - 1,
+            )
+        }
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = favs,
+                allApps = favs,
+            )
+        }
+
+        composeRule.onNodeWithTag("favorites_icon_grid").assertIsDisplayed()
+        // At least 4 items (>3) rendered in landscape ICON_ONLY mode
+        composeRule.onNodeWithTag("favorite_icon_tile_3").assertIsDisplayed()
+        composeRule.onNodeWithTag("recent_apps_row").assertIsDisplayed()
+
+        // HorizonLightRibbon must be displayed cleanly inside landscape screen without clipping
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val ribbonNode = composeRule.onNodeWithTag("horizon_light_ribbon")
+        ribbonNode.assertIsDisplayed()
+        val ribbonBounds = ribbonNode.fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Expected ribbon inside landscape viewport ($ribbonBounds in $rootBounds)",
+            ribbonBounds.top >= rootBounds.top && ribbonBounds.bottom <= rootBounds.bottom && ribbonBounds.height > 4f,
+        )
+    }
+
+    @Test
+    fun `performRecentFirstLaunch rolls back optimistic keys on failure and computes newest order on success`() = kotlinx.coroutines.test.runTest {
+        val a = AppEntry(AppKey("pkg.a", "Main", 0L), "AppA", lastLaunchedAtMs = 10L)
+        val b = AppEntry(AppKey("pkg.b", "Main", 0L), "AppB", lastLaunchedAtMs = 20L)
+        val c = AppEntry(AppKey("pkg.c", "Main", 0L), "AppC", lastLaunchedAtMs = 0L)
+        val all = listOf(a, b, c)
+
+        var optimistic = listOf(b.appKey)
+        var overlaysClosed = false
+        var launchedBoundsUsed: android.graphics.Rect? = null
+        val slot0Rect = android.graphics.Rect(10, 20, 110, 120)
+
+        // Failed launch -> closes overlay, awaits frame with C optimistically at head, then rolls back!
+        performRecentFirstLaunch(
+            appKey = c.appKey,
+            tappedBounds = android.graphics.Rect(0, 0, 50, 50),
+            getOptimisticKeys = { optimistic },
+            setOptimisticKeys = { optimistic = it },
+            closeOverlays = { overlaysClosed = true },
+            awaitNextFrame = {
+                assertEquals(c.appKey, computeRecentApps(all, optimistic).first().appKey)
+            },
+            getSlot0Bounds = { slot0Rect },
+            executeLaunch = { bounds ->
+                launchedBoundsUsed = bounds
+                false
+            },
+            onSuccessRecord = {},
+        )
+
+        assertTrue(overlaysClosed)
+        assertEquals(slot0Rect, launchedBoundsUsed)
+        assertEquals(listOf(b.appKey), optimistic)
+        assertEquals(listOf("AppB", "AppA"), computeRecentApps(all, optimistic).map { it.label })
+
+        // Successful launch -> retains C at slot 0 and records launch
+        var recorded = false
+        performRecentFirstLaunch(
+            appKey = c.appKey,
+            tappedBounds = null,
+            getOptimisticKeys = { optimistic },
+            setOptimisticKeys = { optimistic = it },
+            closeOverlays = {},
+            awaitNextFrame = {},
+            getSlot0Bounds = { slot0Rect },
+            executeLaunch = { true },
+            onSuccessRecord = { recorded = true },
+        )
+        assertTrue(recorded)
+        assertEquals(listOf("AppC", "AppB", "AppA"), computeRecentApps(all, optimistic).map { it.label })
     }
 }

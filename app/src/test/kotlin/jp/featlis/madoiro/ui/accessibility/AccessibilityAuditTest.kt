@@ -24,6 +24,7 @@ import jp.featlis.madoiro.domain.model.CalendarEventItem
 import jp.featlis.madoiro.domain.model.CalendarReadResult
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.HourlyWeatherItem
 import jp.featlis.madoiro.domain.model.NextStepInfo
@@ -523,6 +524,58 @@ class AccessibilityAuditTest {
         }
 
         composeRule.onNodeWithContentDescription("見た目と診断を開く")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun `recent apps row and ICON_ONLY favorite tiles satisfy 48dp touch targets and contentDescriptions`() {
+        val settings = AppearanceSettings(
+            sceneMode = SceneMode.MORNING,
+            homeFavoritesViewMode = HomeFavoritesViewMode.ICON_ONLY,
+        )
+        val palette = ScenePaletteResolver.resolve(480, settings)
+        val favorites = sampleFavorites()
+        val recent = appEntry("com.example.recent", "RecentBrowser").copy(lastLaunchedAtMs = 5000L)
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(
+                    isAnimatorDisabled = true,
+                    isTouchExplorationEnabled = true,
+                ),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = favorites,
+                recentApps = listOf(recent),
+                allApps = favorites + recent,
+            )
+        }
+
+        favorites.forEach { fav ->
+            composeRule.onNodeWithContentDescription(fav.label)
+                .assertIsDisplayed()
+                .assertWidthIsAtLeast(48.dp)
+                .assertHeightIsAtLeast(48.dp)
+        }
+        composeRule.onNodeWithContentDescription(recent.label)
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)

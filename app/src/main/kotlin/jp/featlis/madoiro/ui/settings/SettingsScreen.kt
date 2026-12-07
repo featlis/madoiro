@@ -74,6 +74,7 @@ import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.FixedCityPresets
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
@@ -134,6 +135,7 @@ fun SettingsScreen(
     onSaveCustomCity: (String, Double, Double) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
+    onSelectHomeFavoritesViewMode: (HomeFavoritesViewMode) -> Unit = {},
     onSelectOrientationLock: (OrientationLockMode) -> Unit = {},
     onOpenFavoritesPicker: () -> Unit,
     onReorderFavorites: (List<AppKey>) -> Unit,
@@ -293,6 +295,7 @@ fun SettingsScreen(
                                 onSaveCustomCity = onSaveCustomCity,
                                 onSelectSwipeDownAction = onSelectSwipeDownAction,
                                 onSelectDrawerViewMode = onSelectDrawerViewMode,
+                                onSelectHomeFavoritesViewMode = onSelectHomeFavoritesViewMode,
                                 onSelectOrientationLock = onSelectOrientationLock,
                                 onRequestDefaultHome = onRequestDefaultHome,
                                 onOpenHomeSettings = onOpenHomeSettings,
@@ -314,6 +317,8 @@ fun SettingsScreen(
                                 onReorderFavorites = onReorderFavorites,
                                 onToggleFavorite = onToggleFavorite,
                                 maxFavorites = maxFavorites,
+                                homeFavoritesViewMode = appearanceSettings.homeFavoritesViewMode,
+                                onSelectHomeFavoritesViewMode = onSelectHomeFavoritesViewMode,
                             )
                         }
 
@@ -360,6 +365,7 @@ private fun SettingsRootContent(
     onSaveCustomCity: (String, Double, Double) -> Unit,
     onSelectSwipeDownAction: (SwipeDownAction) -> Unit,
     onSelectDrawerViewMode: (DrawerViewMode) -> Unit,
+    onSelectHomeFavoritesViewMode: (HomeFavoritesViewMode) -> Unit,
     onSelectOrientationLock: (OrientationLockMode) -> Unit,
     onRequestDefaultHome: () -> Unit,
     onOpenHomeSettings: () -> Unit,
@@ -507,6 +513,17 @@ private fun SettingsRootContent(
                 ),
                 selected = appearanceSettings.monochromeIcons,
                 onSelect = onSelectMonochromeIcons,
+            )
+
+            SettingsChipGroup(
+                title = "ホームお気に入り表示",
+                palette = palette,
+                options = listOf(
+                    HomeFavoritesViewMode.LIST to "名前付き",
+                    HomeFavoritesViewMode.ICON_ONLY to "アイコンのみ",
+                ),
+                selected = appearanceSettings.homeFavoritesViewMode,
+                onSelect = onSelectHomeFavoritesViewMode,
             )
 
             SettingsChipGroup(

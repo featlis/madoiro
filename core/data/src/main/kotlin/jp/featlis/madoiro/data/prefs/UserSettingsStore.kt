@@ -20,6 +20,7 @@ import jp.featlis.madoiro.domain.model.BackgroundStyle
 import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.DrawerViewMode
 import jp.featlis.madoiro.domain.model.FixedCityPresets
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.LightIntensity
 import jp.featlis.madoiro.domain.model.LightMotion
@@ -76,6 +77,7 @@ class UserSettingsStore(
                 accentPreference = parseEnum(safeGet(prefs, KEY_ACCENT_PREFERENCE), AccentPreference.AUTO_WALLPAPER),
                 monochromeIcons = safeGet(prefs, KEY_MONOCHROME_ICONS) ?: false,
                 drawerViewMode = parseEnum(safeGet(prefs, KEY_DRAWER_VIEW_MODE), DrawerViewMode.LIST),
+                homeFavoritesViewMode = parseEnum(safeGet(prefs, KEY_HOME_FAVORITES_VIEW_MODE), HomeFavoritesViewMode.LIST),
                 orientationLock = parseEnum(safeGet(prefs, KEY_ORIENTATION_LOCK), OrientationLockMode.AUTO),
                 wallpaperBrightness = brightness,
                 wallpaperOverlayOpacity = overlayOpacity,
@@ -130,6 +132,7 @@ class UserSettingsStore(
             accentPreference = parseEnum(safeMirrorString(prefs, KEY_ACCENT_PREFERENCE.name), AccentPreference.AUTO_WALLPAPER),
             monochromeIcons = safeMirrorBool(prefs, KEY_MONOCHROME_ICONS.name, false),
             drawerViewMode = parseEnum(safeMirrorString(prefs, KEY_DRAWER_VIEW_MODE.name), DrawerViewMode.LIST),
+            homeFavoritesViewMode = parseEnum(safeMirrorString(prefs, KEY_HOME_FAVORITES_VIEW_MODE.name), HomeFavoritesViewMode.LIST),
             orientationLock = parseEnum(safeMirrorString(prefs, KEY_ORIENTATION_LOCK.name), OrientationLockMode.AUTO),
             wallpaperBrightness = brightness,
             wallpaperOverlayOpacity = overlayOpacity,
@@ -209,6 +212,11 @@ class UserSettingsStore(
         dataStore.edit { prefs -> prefs[KEY_DRAWER_VIEW_MODE] = mode.name }
     }
 
+    suspend fun setHomeFavoritesViewMode(mode: HomeFavoritesViewMode) {
+        syncMirrorPrefs?.edit()?.putString(KEY_HOME_FAVORITES_VIEW_MODE.name, mode.name)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
+        dataStore.edit { prefs -> prefs[KEY_HOME_FAVORITES_VIEW_MODE] = mode.name }
+    }
+
     suspend fun setOrientationLock(mode: OrientationLockMode) {
         syncMirrorPrefs?.edit()?.putString(KEY_ORIENTATION_LOCK.name, mode.name)?.putBoolean(MIRROR_KEY_SEEDED, true)?.apply()
         dataStore.edit { prefs -> prefs[KEY_ORIENTATION_LOCK] = mode.name }
@@ -247,6 +255,7 @@ class UserSettingsStore(
             ?.putString(KEY_ACCENT_PREFERENCE.name, settings.accentPreference.name)
             ?.putBoolean(KEY_MONOCHROME_ICONS.name, settings.monochromeIcons)
             ?.putString(KEY_DRAWER_VIEW_MODE.name, settings.drawerViewMode.name)
+            ?.putString(KEY_HOME_FAVORITES_VIEW_MODE.name, settings.homeFavoritesViewMode.name)
             ?.putString(KEY_ORIENTATION_LOCK.name, settings.orientationLock.name)
             ?.putFloat(KEY_WALLPAPER_BRIGHTNESS.name, settings.wallpaperBrightness)
             ?.putFloat(KEY_WALLPAPER_OVERLAY_OPACITY.name, settings.wallpaperOverlayOpacity)
@@ -293,6 +302,7 @@ class UserSettingsStore(
         private val KEY_ACCENT_PREFERENCE = stringPreferencesKey("accent_preference")
         private val KEY_MONOCHROME_ICONS = booleanPreferencesKey("monochrome_icons")
         private val KEY_DRAWER_VIEW_MODE = stringPreferencesKey("drawer_view_mode")
+        private val KEY_HOME_FAVORITES_VIEW_MODE = stringPreferencesKey("home_favorites_view_mode")
         private val KEY_ORIENTATION_LOCK = stringPreferencesKey("orientation_lock")
         private val KEY_WALLPAPER_BRIGHTNESS = floatPreferencesKey("wallpaper_brightness")
         private val KEY_WALLPAPER_OVERLAY_OPACITY = floatPreferencesKey("wallpaper_overlay_opacity")

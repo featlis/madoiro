@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -63,8 +65,10 @@ import jp.featlis.madoiro.data.haptics.MadoiroHaptics
 import jp.featlis.madoiro.data.icon.AppIconCache
 import jp.featlis.madoiro.data.icon.AppIconLoader
 import jp.featlis.madoiro.domain.color.ResolvedScenePalette
+import jp.featlis.madoiro.domain.home.FavoritesCapacityCalculator
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
+import jp.featlis.madoiro.domain.model.HomeFavoritesViewMode
 import jp.featlis.madoiro.ui.drawer.AppIconTile
 import jp.featlis.madoiro.ui.light.LightRippleIndication
 import jp.featlis.madoiro.ui.light.coloredGlowShadow
@@ -91,6 +95,8 @@ fun FavoritesSection(
     onReorderFavorites: (List<AppKey>) -> Unit,
     onExitReorderMode: () -> Unit,
     modifier: Modifier = Modifier,
+    viewMode: HomeFavoritesViewMode = HomeFavoritesViewMode.LIST,
+    isLandscapePane: Boolean = false,
     onReorderDragStateChanged: (Boolean) -> Unit = {},
 ) {
     if (favorites.isEmpty()) {
@@ -122,6 +128,54 @@ fun FavoritesSection(
     ) {
         val hasBoundedHeight = constraints.hasBoundedHeight
         val boundedMaxHeight = maxHeight
+
+        if (viewMode == HomeFavoritesViewMode.ICON_ONLY && !isReorderMode) {
+            val columns = FavoritesCapacityCalculator.computeGridColumns(
+                availableWidthDp = maxWidth.value,
+                isLandscapePane = isLandscapePane,
+            )
+            val rows = displayList.chunked(columns)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("favorites_icon_grid"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rows.forEachIndexed { rowIdx, rowApps ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rowApps.forEachIndexed { colIdx, app ->
+                            val flatIndex = rowIdx * columns + colIdx
+                            key(app.appKey) {
+                                FavoriteIconTile(
+                                    app = app,
+                                    index = flatIndex,
+                                    palette = palette,
+                                    monochromeIcons = monochromeIcons,
+                                    iconCache = iconCache,
+                                    iconLoader = iconLoader,
+                                    haptics = haptics,
+                                    isAmbient = isAmbient,
+                                    animationsEnabled = animationsEnabled,
+                                    cardColor = cardColor,
+                                    borderColor = secondaryInk.copy(alpha = 0.22f),
+                                    onLaunch = { bounds -> onLaunchApp(app, bounds) },
+                                    onLongPress = { onLongPressApp(app) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        repeat(columns - rowApps.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -162,10 +216,9 @@ fun FavoritesSection(
             }
 
             val itemsScrollModifier = if (isReorderMode && hasBoundedHeight) {
-                val maxListHeight = (boundedMaxHeight - 62.dp).coerceAtLeast(112.dp)
                 Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
-                    .heightIn(max = maxListHeight)
                     .verticalScroll(rememberScrollState())
             } else {
                 Modifier.fillMaxWidth()
@@ -594,5 +647,83 @@ fun EmptyFavoritesGuideCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoriteIconTile(
+    app: AppEntry,
+    index: Int,
+    palette: ResolvedScenePalette,
+    monochromeIcons: Boolean,
+    iconCache: AppIconCache?,
+    iconLoader: AppIconLoader?,
+    haptics: MadoiroHaptics?,
+    isAmbient: Boolean,
+    animationsEnabled: Boolean,
+    cardColor: Color,
+    borderColor: Color,
+    onLaunch: (Rect?) -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(MadoiroShapeTokens.CardCorner)
+    val accent = Color(palette.accentArgb)
+    val interactionSource = remember { MutableInteractionSource() }
+    val ripple = remember(accent, animationsEnabled) {
+        LightRippleIndication(
+            color = accent,
+            bounded = true,
+            animationsEnabled = animationsEnabled,
+        )
+    }
+    var tileBounds by remember { mutableStateOf<Rect?>(null) }
+
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 56.dp)
+            .testTag("favorite_icon_tile_$index")
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInRoot()
+                val nextRect = Rect(
+                    b.left.roundToInt(),
+                    b.top.roundToInt(),
+                    b.right.roundToInt(),
+                    b.bottom.roundToInt(),
+                )
+                if (nextRect != tileBounds) {
+                    tileBounds = nextRect
+                }
+            }
+            .clip(shape)
+            .background(cardColor)
+            .border(1.dp, borderColor, shape)
+            .combinedClickable(
+                enabled = !isAmbient,
+                interactionSource = interactionSource,
+                indication = ripple,
+                role = Role.Button,
+                onClick = {
+                    haptics?.favoriteTap()
+                    onLaunch(tileBounds)
+                },
+                onLongClick = onLongPress,
+            )
+            .semantics {
+                contentDescription = app.label
+                if (isAmbient) disabled()
+            }
+            .padding(6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        AppIconTile(
+            app = app,
+            palette = palette,
+            monochromeIcons = monochromeIcons,
+            iconCache = iconCache,
+            iconLoader = iconLoader,
+            size = 44.dp,
+        )
     }
 }

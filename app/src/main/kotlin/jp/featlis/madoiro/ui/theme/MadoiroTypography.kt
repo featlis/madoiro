@@ -20,11 +20,15 @@ object MadoiroTypographyTokens {
 
     fun clockLandscape(availableHeight: Dp): TextStyle {
         val spValue = when {
-            availableHeight < 360.dp -> 44f
+            availableHeight < 320.dp -> 36f
+            availableHeight < 360.dp -> {
+                val fraction = ((availableHeight.value - 320f) / 40f).coerceIn(0f, 1f)
+                36f + fraction * (42f - 36f)
+            }
             availableHeight > 520.dp -> 56f
             else -> {
                 val fraction = (availableHeight.value - 360f) / (520f - 360f)
-                44f + fraction * (56f - 44f)
+                42f + fraction * (56f - 42f)
             }
         }
         return TextStyle(

@@ -10,6 +10,7 @@ data class AppearanceSettings(
     val accentPreference: AccentPreference = AccentPreference.AUTO_WALLPAPER,
     val monochromeIcons: Boolean = false,
     val drawerViewMode: DrawerViewMode = DrawerViewMode.LIST,
+    val homeFavoritesViewMode: HomeFavoritesViewMode = HomeFavoritesViewMode.LIST,
     val orientationLock: OrientationLockMode = OrientationLockMode.AUTO,
     val wallpaperBrightness: Float = 0f,
     val wallpaperOverlayOpacity: Float = 0.50f,

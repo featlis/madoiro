@@ -30,6 +30,35 @@ object FavoritesCapacityCalculator {
             .coerceIn(0, MAX_REGISTRATION_LIMIT)
     }
 
+    fun computeGridColumns(
+        availableWidthDp: Float,
+        isLandscapePane: Boolean = false,
+    ): Int {
+        if (!availableWidthDp.isFinite() || availableWidthDp <= 0f) return 4
+        return if (!isLandscapePane && availableWidthDp >= 290f) 5 else 4
+    }
+
+    fun computeGridVisibleCount(
+        availableHeightDp: Float,
+        availableWidthDp: Float,
+        tileSizeDp: Float = 56f,
+        spacingDp: Float = 8f,
+        isLandscapePane: Boolean = false,
+    ): Int {
+        if (!availableHeightDp.isFinite() || !availableWidthDp.isFinite() ||
+            !tileSizeDp.isFinite() || !spacingDp.isFinite() ||
+            availableHeightDp <= 0f || availableWidthDp <= 0f || tileSizeDp <= 0f
+        ) {
+            return 0
+        }
+        val safeSpacing = spacingDp.coerceAtLeast(0f)
+        val pitchY = tileSizeDp + safeSpacing
+        if (pitchY <= 0f || availableHeightDp < tileSizeDp) return 0
+        val cols = computeGridColumns(availableWidthDp = availableWidthDp, isLandscapePane = isLandscapePane)
+        val rows = floor(((availableHeightDp + safeSpacing) / pitchY).toDouble()).toInt().coerceAtLeast(0)
+        return (cols * rows).coerceIn(0, MAX_REGISTRATION_LIMIT)
+    }
+
     fun computeRegistrationLimit(
         portraitLongEdgeDp: Float,
         fontScale: Float = 1f,

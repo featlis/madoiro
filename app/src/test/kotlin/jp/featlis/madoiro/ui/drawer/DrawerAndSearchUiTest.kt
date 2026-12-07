@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -371,7 +372,7 @@ class DrawerAndSearchUiTest {
 
         composeRule.onNodeWithText("お気に入りの並び替え").assertIsDisplayed()
         // Move YouTube up above LINE
-        composeRule.onNodeWithContentDescription("YouTubeを上へ").performClick()
+        composeRule.onNodeWithContentDescription("YouTubeを上へ").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         val orderedFavorites = latestApps.filter { it.isFavorite }.sortedBy { it.favoriteOrder }
@@ -379,7 +380,7 @@ class DrawerAndSearchUiTest {
         assertEquals("LINE", orderedFavorites[1].label)
 
         // Move YouTube back down
-        composeRule.onNodeWithContentDescription("YouTubeを下へ").performClick()
+        composeRule.onNodeWithContentDescription("YouTubeを下へ").performScrollTo().performClick()
         composeRule.waitForIdle()
         val restoredFavorites = latestApps.filter { it.isFavorite }.sortedBy { it.favoriteOrder }
         assertEquals("LINE", restoredFavorites[0].label)
