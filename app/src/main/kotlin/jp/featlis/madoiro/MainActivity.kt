@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -73,7 +74,6 @@ import jp.featlis.madoiro.domain.model.WeatherLocationMode
 import jp.featlis.madoiro.domain.model.WeatherSnapshot
 import jp.featlis.madoiro.recovery.CrashLoopGuard
 import jp.featlis.madoiro.recovery.SafeModeActivity
-import jp.featlis.madoiro.ui.home.HomeControlTab
 import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.home.rememberAmbientStateController
 import jp.featlis.madoiro.ui.light.rememberMotionEnvironment
@@ -105,9 +105,6 @@ class MainActivity : ComponentActivity() {
     private var currentIsLightForBars: Boolean? = null
     private var lastAutoContextRefreshElapsedMs: Long = 0L
     private var lastAutoContextRefreshDate: LocalDate? = null
-    private var isControlSheetOpen by mutableStateOf(false)
-    private var controlSheetTab by mutableStateOf(HomeControlTab.APPEARANCE)
-    private var openedFromFavoritesGuide by mutableStateOf(false)
     private var isDrawerOpen by mutableStateOf(false)
     private var isSearchOpen by mutableStateOf(false)
     private var isSettingsOpen by mutableStateOf(false)
@@ -370,12 +367,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(isControlSheetOpen, controlSheetTab) {
-                if (isControlSheetOpen && controlSheetTab == HomeControlTab.DIAGNOSTICS && probeResult == null) {
-                    refreshProbeAsync()
-                }
-            }
-
             val motionEnvironment = rememberMotionEnvironment(
                 isHomeResumed = isHomeResumed,
                 refreshKey = motionRefreshKey,
@@ -384,7 +375,6 @@ class MainActivity : ComponentActivity() {
                 hasResolvedDefaultHome && !homeRoleStatus.isDefaultHome && !hasSkippedDefaultHomeGuide
             val hasOverlay = showDefaultHomeGuide ||
                 showHideAppGuideDialog ||
-                isControlSheetOpen ||
                 isDrawerOpen ||
                 isSearchOpen ||
                 isSettingsOpen ||
@@ -465,28 +455,34 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // 5-level Back navigation priority:
-            // 1. Action/Picker/Detail/Control sheet -> 2. Search -> 3. Drawer -> 4. Settings -> 5. Home root.
-            BackHandler(enabled = true) {
-                when {
-                    showHideAppGuideDialog -> showHideAppGuideDialog = false
-                    actionSheetApp != null -> actionSheetApp = null
-                    isFavoritesPickerOpen -> isFavoritesPickerOpen = false
-                    isNextStepDetailOpen -> isNextStepDetailOpen = false
-                    isControlSheetOpen -> isControlSheetOpen = false
-                    isSearchOpen -> isSearchOpen = false
-                    isDrawerOpen -> isDrawerOpen = false
-                    isSettingsOpen -> {
-                        if (settingsSubScreen != SettingsSubScreen.ROOT) {
-                            settingsSubScreen = SettingsSubScreen.ROOT
-                        } else {
-                            isSettingsOpen = false
-                        }
-                    }
-                    isReorderMode -> isReorderMode = false
-                    // Launcher root home does not exit on system Back.
-                }
-            }
+            // Back navigation priority:
+            // 1. Dialog/Action/Picker/Detail -> 2. Search -> 3. Drawer -> 4. Settings -> 5. Reorder/Guide -> 6. Default home root.
+            HomeBackHandler(
+                isDefaultHome = homeRoleStatus.isDefaultHome,
+                hasOverlay = hasOverlay,
+                showDefaultHomeGuide = showDefaultHomeGuide,
+                showHideAppGuideDialog = showHideAppGuideDialog,
+                hasActionSheet = actionSheetApp != null,
+                isFavoritesPickerOpen = isFavoritesPickerOpen,
+                isNextStepDetailOpen = isNextStepDetailOpen,
+                isSearchOpen = isSearchOpen,
+                isDrawerOpen = isDrawerOpen,
+                isSettingsOpen = isSettingsOpen,
+                settingsSubScreen = settingsSubScreen,
+                isReorderMode = isReorderMode,
+                onDismissHideAppGuideDialog = { showHideAppGuideDialog = false },
+                onDismissActionSheet = { actionSheetApp = null },
+                onCloseFavoritesPicker = { isFavoritesPickerOpen = false },
+                onCloseNextStepDetail = { isNextStepDetailOpen = false },
+                onCloseSearch = { isSearchOpen = false },
+                onCloseDrawer = { isDrawerOpen = false },
+                onNavigateSettingsRoot = { settingsSubScreen = SettingsSubScreen.ROOT },
+                onCloseSettings = { isSettingsOpen = false },
+                onExitReorderMode = { isReorderMode = false },
+                onSkipDefaultHomeGuide = {
+                    scope.launch { settingsStore.setHasSkippedDefaultHomeGuide(true) }
+                },
+            )
 
             val formattedTime = remember(currentDateTime) {
                 currentDateTime.format(TIME_FORMATTER)
@@ -508,8 +504,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val cacheMetrics = remember(
-                isControlSheetOpen,
-                controlSheetTab,
                 isSettingsOpen,
                 settingsSubScreen,
                 allApps,
@@ -527,17 +521,6 @@ class MainActivity : ComponentActivity() {
                 isDebug = BuildConfig.DEBUG,
                 motionEnvironment = motionEnvironment,
                 ambientController = ambientController,
-                isControlSheetOpen = isControlSheetOpen,
-                controlSheetTab = controlSheetTab,
-                openedFromFavoritesGuide = openedFromFavoritesGuide,
-                onOpenControlSheet = { tab, fromFavorites ->
-                    controlSheetTab = tab
-                    openedFromFavoritesGuide = fromFavorites
-                    isControlSheetOpen = true
-                },
-                onCloseControlSheet = {
-                    isControlSheetOpen = false
-                },
                 onSelectSceneMode = { mode ->
                     scope.launch { settingsStore.setSceneMode(mode) }
                 },
@@ -773,7 +756,6 @@ class MainActivity : ComponentActivity() {
                 onOpenSettings = {
                     isDrawerOpen = false
                     isSearchOpen = false
-                    isControlSheetOpen = false
                     settingsSubScreen = SettingsSubScreen.ROOT
                     isSettingsOpen = true
                 },
@@ -811,7 +793,6 @@ class MainActivity : ComponentActivity() {
         actionSheetApp = null
         isFavoritesPickerOpen = false
         isNextStepDetailOpen = false
-        isControlSheetOpen = false
         isSearchOpen = false
         isDrawerOpen = false
         isSettingsOpen = false
@@ -1003,5 +984,52 @@ class MainActivity : ComponentActivity() {
             DateTimeFormatter.ofPattern("HH:mm", Locale.JAPAN)
         private val DATE_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPANESE)
+    }
+}
+
+@Composable
+internal fun HomeBackHandler(
+    isDefaultHome: Boolean,
+    hasOverlay: Boolean,
+    showDefaultHomeGuide: Boolean,
+    showHideAppGuideDialog: Boolean,
+    hasActionSheet: Boolean,
+    isFavoritesPickerOpen: Boolean,
+    isNextStepDetailOpen: Boolean,
+    isSearchOpen: Boolean,
+    isDrawerOpen: Boolean,
+    isSettingsOpen: Boolean,
+    settingsSubScreen: SettingsSubScreen,
+    isReorderMode: Boolean,
+    onDismissHideAppGuideDialog: () -> Unit,
+    onDismissActionSheet: () -> Unit,
+    onCloseFavoritesPicker: () -> Unit,
+    onCloseNextStepDetail: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onCloseDrawer: () -> Unit,
+    onNavigateSettingsRoot: () -> Unit,
+    onCloseSettings: () -> Unit,
+    onExitReorderMode: () -> Unit,
+    onSkipDefaultHomeGuide: () -> Unit,
+) {
+    BackHandler(enabled = isDefaultHome || hasOverlay || showDefaultHomeGuide) {
+        when {
+            showHideAppGuideDialog -> onDismissHideAppGuideDialog()
+            hasActionSheet -> onDismissActionSheet()
+            isFavoritesPickerOpen -> onCloseFavoritesPicker()
+            isNextStepDetailOpen -> onCloseNextStepDetail()
+            isSearchOpen -> onCloseSearch()
+            isDrawerOpen -> onCloseDrawer()
+            isSettingsOpen -> {
+                if (settingsSubScreen != SettingsSubScreen.ROOT) {
+                    onNavigateSettingsRoot()
+                } else {
+                    onCloseSettings()
+                }
+            }
+            isReorderMode -> onExitReorderMode()
+            showDefaultHomeGuide -> onSkipDefaultHomeGuide()
+            // Default home root does not exit on system Back.
+        }
     }
 }

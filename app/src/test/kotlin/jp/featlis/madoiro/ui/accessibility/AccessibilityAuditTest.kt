@@ -36,7 +36,6 @@ import jp.featlis.madoiro.ui.detail.NextStepDetailSheet
 import jp.featlis.madoiro.ui.drawer.AlphabetIndexBar
 import jp.featlis.madoiro.ui.drawer.DrawerOverlay
 import jp.featlis.madoiro.ui.home.AmbientStateController
-import jp.featlis.madoiro.ui.home.HomeControlTab
 import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.search.SearchOverlay
@@ -147,11 +146,6 @@ class AccessibilityAuditTest {
                     isDebug = false,
                     motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                     ambientController = AmbientStateController(),
-                    isControlSheetOpen = false,
-                    controlSheetTab = HomeControlTab.APPEARANCE,
-                    openedFromFavoritesGuide = false,
-                    onOpenControlSheet = { _, _ -> },
-                    onCloseControlSheet = {},
                     onSelectSceneMode = {},
                     onSelectLightIntensity = {},
                     onSelectLightMotion = {},
@@ -298,7 +292,7 @@ class AccessibilityAuditTest {
                     initialBucket = null,
                     onClose = {},
                     onOpenSearch = {},
-                    onOpenControlSheet = {},
+                    onOpenSettings = {},
                     onChangeViewMode = {},
                     onChangeFilter = {},
                     onLaunchApp = { _, _ -> },
@@ -512,11 +506,6 @@ class AccessibilityAuditTest {
                     isTouchExplorationEnabled = true,
                 ),
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},

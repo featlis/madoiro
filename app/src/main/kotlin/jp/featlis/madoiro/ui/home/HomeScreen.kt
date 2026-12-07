@@ -17,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,7 +139,9 @@ import jp.featlis.madoiro.ui.theme.MadoiroTypographyTokens
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
@@ -153,11 +154,6 @@ fun HomeScreen(
     isDebug: Boolean,
     motionEnvironment: MotionEnvironment,
     ambientController: AmbientStateController,
-    isControlSheetOpen: Boolean,
-    controlSheetTab: HomeControlTab,
-    openedFromFavoritesGuide: Boolean,
-    onOpenControlSheet: (HomeControlTab, Boolean) -> Unit,
-    onCloseControlSheet: () -> Unit,
     onSelectSceneMode: (SceneMode) -> Unit,
     onSelectLightIntensity: (LightIntensity) -> Unit,
     onSelectLightMotion: (LightMotion) -> Unit,
@@ -231,7 +227,7 @@ fun HomeScreen(
     zoneId: ZoneId = ZoneId.systemDefault(),
     isSettingsOpen: Boolean = false,
     settingsSubScreen: SettingsSubScreen = SettingsSubScreen.ROOT,
-    onOpenSettings: (() -> Unit)? = null,
+    onOpenSettings: () -> Unit = {},
     onCloseSettings: () -> Unit = {},
     onSelectSettingsSubScreen: (SettingsSubScreen) -> Unit = {},
     onSaveCustomCity: (String, Double, Double) -> Unit = { _, _, _ -> },
@@ -264,9 +260,9 @@ fun HomeScreen(
     )
 
     val layoutDirection = LocalLayoutDirection.current
-    val gestureRightPadding = WindowInsets.systemGestures
-        .asPaddingValues()
-        .calculateRightPadding(layoutDirection)
+    val systemGesturesInsets = WindowInsets.systemGestures.asPaddingValues()
+    val gestureRightPadding = systemGesturesInsets.calculateRightPadding(layoutDirection)
+    val systemGesturesBottom = systemGesturesInsets.calculateBottomPadding()
     val navBarBottomPadding = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
@@ -290,7 +286,6 @@ fun HomeScreen(
         isDrawerOpen ||
         isSearchOpen ||
         isSettingsOpen ||
-        isControlSheetOpen ||
         isFavoritesPickerOpen ||
         isNextStepDetailOpen ||
         actionSheetApp != null
@@ -385,25 +380,31 @@ fun HomeScreen(
                 }
                 .pointerInput(
                     navBarBottomPadding,
+                    systemGesturesBottom,
                     statusBarTopPadding,
                     gestureRightPadding,
                     hasIndexBuckets,
                 ) {
-                    val bottomExclusionPx = with(density) { (48.dp + navBarBottomPadding).toPx() }
-                    val topExclusionPx = with(density) { (48.dp + statusBarTopPadding).toPx() }
+                    val bottomExclusionPx = with(density) {
+                        maxOf(navBarBottomPadding, systemGesturesBottom).toPx()
+                    }
+                    val topExclusionPx = with(density) { statusBarTopPadding.toPx() }
                     val rightEdgeExclusionPx = if (hasIndexBuckets) {
                         with(density) { (gestureRightPadding + 20.dp + 48.dp).toPx() }
                     } else {
                         0f
                     }
-                    val startSlopPx = maxOf(touchSlopPx, with(density) { 24.dp.toPx() })
+                    val startSlopPx = maxOf(touchSlopPx, with(density) { 18.dp.toPx() })
                     val searchTriggerPx = with(density) { 96.dp.toPx() }
                     val velocityCommitTapPx = with(density) { 72.dp.toPx() }
                     val commitVelocityPxPerSec = with(density) { 1200.dp.toPx() }
 
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (latestHomeSwipeBlocked || down.isConsumed) return@awaitEachGesture
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        if (latestHomeSwipeBlocked) return@awaitEachGesture
                         if (rightEdgeExclusionPx > 0f && down.position.x > size.width - rightEdgeExclusionPx) {
                             return@awaitEachGesture
                         }
@@ -417,21 +418,31 @@ fun HomeScreen(
                         }
                         var dragDirection = 0
                         var lastDy = 0f
+                        var completedNormally = false
 
                         try {
                             while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                    ?: event.changes.firstOrNull()
-                                    ?: break
-
-                                if (change.isConsumed || latestHomeSwipeBlocked) {
+                                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                                if (latestHomeSwipeBlocked) {
                                     break
+                                }
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    if (event.changes.none { it.pressed }) {
+                                        break
+                                    }
+                                    continue
                                 }
 
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                                 if (!change.pressed) {
+                                    if (!change.isConsumed) {
+                                        completedNormally = true
+                                        if (dragDirection != 0) {
+                                            change.consume()
+                                        }
+                                    }
                                     break
                                 }
 
@@ -440,23 +451,28 @@ fun HomeScreen(
                                 lastDy = dy
 
                                 if (dragDirection == 0) {
-                                    if (abs(dx) > startSlopPx && abs(dx) > abs(dy) * 1.1f) {
+                                    if (change.isConsumed) {
                                         break
                                     }
-                                    if (abs(dy) > startSlopPx && abs(dy) > abs(dx) * 1.35f) {
-                                        if (dy < 0f && allowUp) {
-                                            dragDirection = -1
-                                            isGestureDraggingDrawer = true
-                                        } else if (
-                                            dy > 0f &&
-                                            allowDown &&
-                                            latestSwipeDownAction != SwipeDownAction.DISABLED
-                                        ) {
-                                            dragDirection = 1
-                                            if (latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL) {
-                                                isGestureDraggingDetail = true
+                                    val distance = hypot(dx, dy)
+                                    if (distance > startSlopPx) {
+                                        if (abs(dy) >= abs(dx) * 1.2f) {
+                                            if (dy < 0f && allowUp) {
+                                                dragDirection = -1
+                                                isGestureDraggingDrawer = true
+                                            } else if (
+                                                dy > 0f &&
+                                                allowDown &&
+                                                latestSwipeDownAction != SwipeDownAction.DISABLED
+                                            ) {
+                                                dragDirection = 1
+                                                if (latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL) {
+                                                    isGestureDraggingDetail = true
+                                                }
+                                            } else {
+                                                break
                                             }
-                                        } else {
+                                        } else if (abs(dx) > abs(dy) * 1.2f || distance > startSlopPx * 1.5f) {
                                             break
                                         }
                                     }
@@ -472,26 +488,31 @@ fun HomeScreen(
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.snapTo(progress)
                                     }
-                                } else if (dragDirection == 1 &&
-                                    latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL
-                                ) {
+                                } else if (dragDirection == 1) {
                                     change.consume()
-                                    val travelPx = (size.height * 0.42f).coerceIn(
-                                        with(density) { 220.dp.toPx() },
-                                        with(density) { 360.dp.toPx() },
-                                    )
-                                    val progress = ((dy - startSlopPx) / travelPx).coerceIn(0f, 1f)
-                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                        detailProgress.snapTo(progress)
+                                    if (latestSwipeDownAction == SwipeDownAction.NEXT_STEP_DETAIL) {
+                                        val travelPx = (size.height * 0.42f).coerceIn(
+                                            with(density) { 220.dp.toPx() },
+                                            with(density) { 360.dp.toPx() },
+                                        )
+                                        val progress = ((dy - startSlopPx) / travelPx).coerceIn(0f, 1f)
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            detailProgress.snapTo(progress)
+                                        }
                                     }
                                 }
                             }
+                        } catch (cancelled: CancellationException) {
+                            completedNormally = false
+                            throw cancelled
                         } finally {
                             val velY = velocityTracker.calculateVelocity().y
                             val cancelSpec = tween<Float>(durationMillis = 200, easing = MadoiroMotionEasing)
                             if (dragDirection == -1) {
-                                val committed = drawerProgress.value >= 0.30f ||
-                                    (velY < -commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                val committed = completedNormally && (
+                                    drawerProgress.value >= 0.35f ||
+                                        (velY < -commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                    )
                                 isGestureDraggingDrawer = false
                                 if (committed) {
                                     latestOnOpenDrawer(null)
@@ -507,8 +528,10 @@ fun HomeScreen(
                             } else if (dragDirection == 1) {
                                 when (latestSwipeDownAction) {
                                     SwipeDownAction.NEXT_STEP_DETAIL -> {
-                                        val committed = detailProgress.value >= 0.30f ||
-                                            (velY > commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                        val committed = completedNormally && (
+                                            detailProgress.value >= 0.35f ||
+                                                (velY > commitVelocityPxPerSec && abs(lastDy) >= velocityCommitTapPx)
+                                            )
                                         isGestureDraggingDetail = false
                                         if (committed) {
                                             latestOnOpenNextStepDetail()
@@ -523,8 +546,10 @@ fun HomeScreen(
                                         }
                                     }
                                     SwipeDownAction.SEARCH -> {
-                                        val committed = lastDy >= searchTriggerPx ||
-                                            (velY > commitVelocityPxPerSec && lastDy >= velocityCommitTapPx)
+                                        val committed = completedNormally && (
+                                            lastDy >= searchTriggerPx ||
+                                                (velY > commitVelocityPxPerSec && lastDy >= velocityCommitTapPx)
+                                            )
                                         if (committed) {
                                             latestOnOpenSearch()
                                         }
@@ -552,17 +577,7 @@ fun HomeScreen(
             )
 
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(ambientController, onOpenControlSheet) {
-                        detectTapGestures(
-                            onLongPress = {
-                                if (!ambientController.isInteractionBlocked()) {
-                                    onOpenControlSheet(HomeControlTab.APPEARANCE, false)
-                                }
-                            },
-                        )
-                    },
+                modifier = Modifier.fillMaxSize(),
             ) {
                 // Layer 1: Beppu Bay backdrop or Wallpaper wash + protective scrim (full screen)
                 BeppuBayBackdrop(
@@ -583,13 +598,7 @@ fun HomeScreen(
             // Layer 3: Main UI inside safeDrawingPadding
             val favoritesAction = onPrimaryFavoritesClick ?: onOpenFavoritesPicker
             val searchAction = onSearchBarClick ?: onOpenSearch
-            val tuneAction: () -> Unit = {
-                if (onOpenSettings != null) {
-                    onOpenSettings()
-                } else {
-                    onOpenControlSheet(HomeControlTab.APPEARANCE, false)
-                }
-            }
+            val tuneAction: () -> Unit = onOpenSettings
 
             Crossfade(
                 targetState = isLandscape,
@@ -632,7 +641,7 @@ fun HomeScreen(
                         lightPhases = lightPhases,
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
-                        onOpenControlSheet = {
+                        onOpenSettings = {
                             if (!ambientController.isInteractionBlocked()) {
                                 tuneAction()
                             }
@@ -688,7 +697,7 @@ fun HomeScreen(
                         lightPhases = lightPhases,
                         rightRailWidth = rightRailWidth,
                         isReorderMode = isReorderMode,
-                        onOpenControlSheet = {
+                        onOpenSettings = {
                             if (!ambientController.isInteractionBlocked()) {
                                 tuneAction()
                             }
@@ -747,7 +756,7 @@ fun HomeScreen(
                         initialBucket = drawerInitialBucket,
                         onClose = onCloseDrawer,
                         onOpenSearch = onOpenSearch,
-                        onOpenControlSheet = {
+                        onOpenSettings = {
                             tuneAction()
                         },
                         onChangeViewMode = onSelectDrawerViewMode,
@@ -765,7 +774,6 @@ fun HomeScreen(
             val showPersistentIndexBar = !ambientController.isAmbient &&
                 !isSearchOpen &&
                 !isSettingsOpen &&
-                !isControlSheetOpen &&
                 !isFavoritesPickerOpen &&
                 !isNextStepDetailOpen &&
                 actionSheetApp == null &&
@@ -891,62 +899,6 @@ fun HomeScreen(
                     onTriggerTestCrash = onTriggerTestCrash,
                     maxFavorites = maxFavorites,
                     showBackdrop = false,
-                )
-            }
-
-            AnimatedVisibility(
-                visible = isControlSheetOpen,
-                enter = if (animationsEnabled) {
-                    fadeIn(tween(180, easing = MadoiroMotionEasing)) +
-                        slideInVertically(tween(220, easing = MadoiroMotionEasing)) { it / 8 }
-                } else {
-                    EnterTransition.None
-                },
-                exit = if (animationsEnabled) {
-                    fadeOut(tween(180, easing = MadoiroMotionEasing)) +
-                        slideOutVertically(tween(180, easing = MadoiroMotionEasing)) { it / 8 }
-                } else {
-                    ExitTransition.None
-                },
-            ) {
-                HomeControlSheet(
-                    palette = palette,
-                    formattedTime = formattedTime,
-                    appearanceSettings = appearanceSettings,
-                    probeResult = probeResult,
-                    isDebug = isDebug,
-                    initialTab = controlSheetTab,
-                    openedFromFavoritesGuide = openedFromFavoritesGuide,
-                    onDismiss = onCloseControlSheet,
-                    onSelectSceneMode = onSelectSceneMode,
-                    onSelectLightIntensity = onSelectLightIntensity,
-                    onSelectLightMotion = onSelectLightMotion,
-                    onSelectBackgroundStyle = onSelectBackgroundStyle,
-                    onSelectAccentPreference = onSelectAccentPreference,
-                    onSelectMonochromeIcons = onSelectMonochromeIcons,
-                    onSelectLightColorMode = onSelectLightColorMode,
-                    onSelectAmbientClockEmphasis = onSelectAmbientClockEmphasis,
-                    onSelectWallpaperBrightness = onSelectWallpaperBrightness,
-                    onSelectWallpaperOverlayOpacity = onSelectWallpaperOverlayOpacity,
-                    onEnterAmbientPreview = {
-                        onCloseControlSheet()
-                        ambientController.enterAmbientNow()
-                    },
-                    onRequestDefaultHome = onRequestDefaultHome,
-                    onOpenHomeSettings = onOpenHomeSettings,
-                    onRefreshProbe = onRefreshProbe,
-                    onLaunchSampleApp = onLaunchSampleApp,
-                    onOpenSafeMode = onOpenSafeMode,
-                    onTriggerTestCrash = onTriggerTestCrash,
-                    iconCacheMetrics = iconCacheMetrics,
-                    hiddenApps = hiddenApps,
-                    onUnhideApp = onUnhideApp,
-                    contextSettings = contextSettings,
-                    onSelectSwipeDownAction = onSelectSwipeDownAction,
-                    onSelectWeatherLocationMode = onSelectWeatherLocationMode,
-                    onSelectFixedCityId = onSelectFixedCityId,
-                    onSelectOrientationLock = onSelectOrientationLock,
-                    onOpenSettings = onOpenSettings,
                 )
             }
 
@@ -1207,7 +1159,7 @@ private fun PortraitHomeLayout(
     lightPhases: HomeLightPhases,
     rightRailWidth: Dp,
     isReorderMode: Boolean,
-    onOpenControlSheet: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenNextStepDetail: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
@@ -1248,7 +1200,7 @@ private fun PortraitHomeLayout(
                 isAmbient = isAmbient,
                 animationsEnabled = animationsEnabled,
                 nonAmbientUiAlpha = nonAmbientUiAlpha,
-                onClick = onOpenControlSheet,
+                onClick = onOpenSettings,
             )
         }
 
@@ -1362,7 +1314,7 @@ private fun LandscapeHomeLayout(
     lightPhases: HomeLightPhases,
     rightRailWidth: Dp,
     isReorderMode: Boolean,
-    onOpenControlSheet: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenNextStepDetail: () -> Unit,
     onFavoritesCtaClick: () -> Unit,
     onSearchBarClick: () -> Unit,
@@ -1441,7 +1393,7 @@ private fun LandscapeHomeLayout(
                     isAmbient = isAmbient,
                     animationsEnabled = animationsEnabled,
                     nonAmbientUiAlpha = nonAmbientUiAlpha,
-                    onClick = onOpenControlSheet,
+                    onClick = onOpenSettings,
                 )
             }
 

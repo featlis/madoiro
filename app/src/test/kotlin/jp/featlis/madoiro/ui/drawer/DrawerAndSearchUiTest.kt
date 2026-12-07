@@ -39,7 +39,6 @@ import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import jp.featlis.madoiro.ui.home.AmbientStateController
-import jp.featlis.madoiro.ui.home.HomeControlTab
 import jp.featlis.madoiro.ui.home.HomeScreen
 import jp.featlis.madoiro.ui.light.MotionEnvironment
 import jp.featlis.madoiro.ui.search.SearchOverlay
@@ -127,8 +126,6 @@ class DrawerAndSearchUiTest {
         var settings by remember { mutableStateOf(initialSettings) }
         var isDrawerOpen by remember { mutableStateOf(initialDrawerOpen) }
         var isSearchOpen by remember { mutableStateOf(initialSearchOpen) }
-        var isControlSheetOpen by remember { mutableStateOf(false) }
-        var controlTab by remember { mutableStateOf(HomeControlTab.APPEARANCE) }
         var isFavoritesPickerOpen by remember { mutableStateOf(false) }
         var isReorderMode by remember { mutableStateOf(initialReorderMode) }
         var actionSheetApp by remember { mutableStateOf<AppEntry?>(null) }
@@ -155,7 +152,7 @@ class DrawerAndSearchUiTest {
             apps,
             isDrawerOpen,
             isSearchOpen,
-            isControlSheetOpen,
+            false,
             isFavoritesPickerOpen,
             actionSheetApp != null,
         )
@@ -164,7 +161,6 @@ class DrawerAndSearchUiTest {
             when {
                 actionSheetApp != null -> actionSheetApp = null
                 isFavoritesPickerOpen -> isFavoritesPickerOpen = false
-                isControlSheetOpen -> isControlSheetOpen = false
                 isSearchOpen -> isSearchOpen = false
                 isDrawerOpen -> isDrawerOpen = false
                 isReorderMode -> isReorderMode = false
@@ -180,14 +176,6 @@ class DrawerAndSearchUiTest {
             isDebug = false,
             motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
             ambientController = ambientController,
-            isControlSheetOpen = isControlSheetOpen,
-            controlSheetTab = controlTab,
-            openedFromFavoritesGuide = false,
-            onOpenControlSheet = { tab, _ ->
-                controlTab = tab
-                isControlSheetOpen = true
-            },
-            onCloseControlSheet = { isControlSheetOpen = false },
             onSelectSceneMode = { settings = settings.copy(sceneMode = it) },
             onSelectLightIntensity = { settings = settings.copy(lightIntensity = it) },
             onSelectLightMotion = { settings = settings.copy(lightMotion = it) },

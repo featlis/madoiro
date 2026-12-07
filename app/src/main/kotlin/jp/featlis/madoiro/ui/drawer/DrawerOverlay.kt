@@ -111,7 +111,7 @@ fun DrawerOverlay(
     initialBucket: String?,
     onClose: () -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenControlSheet: () -> Unit,
+    onOpenSettings: () -> Unit,
     onChangeViewMode: (DrawerViewMode) -> Unit,
     onChangeFilter: (AppFilter) -> Unit,
     onLaunchApp: (AppEntry, Rect?) -> Unit,
@@ -376,7 +376,7 @@ fun DrawerOverlay(
                     contentDescription = "見た目と診断を開く",
                     accent = accent,
                     animationsEnabled = animationsEnabled,
-                    onClick = onOpenControlSheet,
+                    onClick = onOpenSettings,
                 ) {
                     Icon(
                         imageVector = MadoiroIcons.TuneIcon,

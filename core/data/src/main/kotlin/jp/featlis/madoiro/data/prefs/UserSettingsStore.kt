@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import androidx.datastore.core.CorruptionException
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -13,7 +14,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import jp.featlis.madoiro.domain.model.AccentPreference
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
@@ -27,21 +27,21 @@ import jp.featlis.madoiro.domain.model.OrientationLockMode
 import jp.featlis.madoiro.domain.model.SceneMode
 import jp.featlis.madoiro.domain.model.SwipeDownAction
 import jp.featlis.madoiro.domain.model.WeatherLocationMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val SETTINGS_STORE_NAME = "madoiro_settings"
 
 @Volatile
 private var registeredMirrorPrefs: SharedPreferences? = null
-
-private val Context.madoiroSettingsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = SETTINGS_STORE_NAME,
-    corruptionHandler = UserSettingsStore.createCorruptionHandler { registeredMirrorPrefs },
-)
 
 class UserSettingsStore(
     private val dataStore: DataStore<Preferences>,
@@ -306,6 +306,8 @@ class UserSettingsStore(
         private val KEY_SKIPPED_DEFAULT_HOME_GUIDE = booleanPreferencesKey("skipped_default_home_guide")
         private val KEY_SUPPRESS_HIDE_APP_GUIDE = booleanPreferencesKey("suppress_hide_app_guide")
 
+        private val dataStoresByPath = ConcurrentHashMap<String, DataStore<Preferences>>()
+
         @SuppressLint("ApplySharedPref")
         fun createCorruptionHandler(
             mirrorPrefsProvider: () -> SharedPreferences?,
@@ -320,7 +322,15 @@ class UserSettingsStore(
             val appCtx = context.applicationContext
             val mirrorPrefs = appCtx.getSharedPreferences(SYNC_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
             registeredMirrorPrefs = mirrorPrefs
-            return UserSettingsStore(appCtx.madoiroSettingsDataStore, mirrorPrefs)
+            val storeFile = File(appCtx.filesDir, "datastore/$SETTINGS_STORE_NAME.preferences_pb")
+            val dataStore = dataStoresByPath.getOrPut(storeFile.absolutePath) {
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = createCorruptionHandler { mirrorPrefs },
+                    scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+                    produceFile = { storeFile },
+                )
+            }
+            return UserSettingsStore(dataStore, mirrorPrefs)
         }
     }
 }

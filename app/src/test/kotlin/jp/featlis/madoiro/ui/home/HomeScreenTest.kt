@@ -7,26 +7,33 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import jp.featlis.madoiro.domain.color.ScenePaletteResolver
 import jp.featlis.madoiro.domain.model.AppEntry
 import jp.featlis.madoiro.domain.model.AppKey
 import jp.featlis.madoiro.domain.model.AppearanceSettings
 import jp.featlis.madoiro.domain.model.BackgroundStyle
+import jp.featlis.madoiro.domain.model.ContextSettings
 import jp.featlis.madoiro.domain.model.HomeRoleStatus
 import jp.featlis.madoiro.domain.model.LaunchableAppSample
 import jp.featlis.madoiro.domain.model.LightColorMode
 import jp.featlis.madoiro.domain.model.QueriesProbeResult
 import jp.featlis.madoiro.domain.model.SceneMode
+import jp.featlis.madoiro.domain.model.SwipeDownAction
 import jp.featlis.madoiro.domain.search.IndexBucketResolver
 import jp.featlis.madoiro.ui.light.MotionEnvironment
+import jp.featlis.madoiro.ui.settings.SettingsSubScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,11 +91,6 @@ class HomeScreenTest {
                 isDebug = true,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -138,11 +140,6 @@ class HomeScreenTest {
                 isDebug = true,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = controller,
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -190,11 +187,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = ambientController,
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -251,11 +243,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = restrictedEnv,
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -275,11 +262,11 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `control sheet exposes both step 1 appearance controls and step 0 diagnostics`() {
-        var sheetOpen by mutableStateOf(false)
-        var sheetTab by mutableStateOf(HomeControlTab.APPEARANCE)
+    fun `tune button opens settings directly and long press on blank home opens nothing`() {
+        var isSettingsOpen by mutableStateOf(false)
+        var settingsSubScreen by mutableStateOf(SettingsSubScreen.ROOT)
+        var settingsOpenCalls = 0
         var settings by mutableStateOf(AppearanceSettings())
-        var requestedDefaultHome = false
 
         composeRule.setContent {
             val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
@@ -293,20 +280,20 @@ class HomeScreenTest {
                 isDebug = true,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = controller,
-                isControlSheetOpen = sheetOpen,
-                controlSheetTab = sheetTab,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { tab, _ ->
-                    sheetTab = tab
-                    sheetOpen = true
+                isSettingsOpen = isSettingsOpen,
+                settingsSubScreen = settingsSubScreen,
+                onOpenSettings = {
+                    settingsOpenCalls++
+                    isSettingsOpen = true
                 },
-                onCloseControlSheet = { sheetOpen = false },
+                onCloseSettings = { isSettingsOpen = false },
+                onSelectSettingsSubScreen = { settingsSubScreen = it },
                 onSelectSceneMode = { settings = settings.copy(sceneMode = it) },
                 onSelectLightIntensity = { settings = settings.copy(lightIntensity = it) },
                 onSelectLightMotion = { settings = settings.copy(lightMotion = it) },
                 onSelectBackgroundStyle = { settings = settings.copy(backgroundStyle = it) },
                 onSelectAccentPreference = { settings = settings.copy(accentPreference = it) },
-                onRequestDefaultHome = { requestedDefaultHome = true },
+                onRequestDefaultHome = {},
                 onOpenHomeSettings = {},
                 onRefreshProbe = {},
                 onLaunchSampleApp = { _, _ -> },
@@ -315,42 +302,20 @@ class HomeScreenTest {
             )
         }
 
+        // Long press on blank home space must NOT open old control sheet or settings
+        composeRule.onRoot().performTouchInput {
+            longClick(Offset(width * 0.5f, height * 0.35f))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, settingsOpenCalls)
+        assertEquals(0, composeRule.onAllNodesWithText("見た目（Step 1）").fetchSemanticsNodes().size)
+
+        // Clicking Tune button opens SettingsScreen directly
         composeRule.onNodeWithContentDescription("見た目と診断を開く").performClick()
         composeRule.waitForIdle()
-
-        // Step 1 appearance controls and chip click
-        composeRule.onNodeWithText("見た目（Step 1）").assertIsDisplayed()
-        composeRule.onNodeWithText("場面").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("夜明け").performClick()
-        composeRule.waitForIdle()
-        assertEquals(SceneMode.DAWN, settings.sceneMode)
-
-        composeRule.onNodeWithText("光の強さ").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("光の動き").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("背景スタイル").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("アクセント").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("アンビエント表示を今すぐ試す")
-            .performScrollTo()
-            .assertIsDisplayed()
-
-        // Switch to Step 0 diagnostics tab via real tab click
-        composeRule.onNodeWithText("ホーム設定・Step 0 診断")
-            .assertIsDisplayed()
-            .performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithText("Madoiro をホームに設定する")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .performClick()
-        assertTrue(requestedDefaultHome)
-
-        composeRule.onNodeWithText("Step 0 <queries> 実測診断")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("デバッグ用 セーフモード検証")
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertEquals(1, settingsOpenCalls)
+        composeRule.onNodeWithText("設定").assertIsDisplayed()
+        composeRule.onNodeWithText("見た目").assertIsDisplayed()
     }
 
     @Test
@@ -378,11 +343,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -413,7 +373,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `control sheet shows wallpaper sliders only in wallpaper photo mode and resets defaults`() {
+    fun `settings appearance screen shows wallpaper sliders only in wallpaper photo mode and resets defaults`() {
         var settings by mutableStateOf(
             AppearanceSettings(
                 backgroundStyle = BackgroundStyle.BEPPU_BAY,
@@ -424,15 +384,17 @@ class HomeScreenTest {
 
         composeRule.setContent {
             val palette = ScenePaletteResolver.resolve(minuteOfDay = 780, settings = settings)
-            HomeControlSheet(
+            HomeScreen(
                 palette = palette,
                 formattedTime = "13:00",
+                formattedDate = "12月6日（日）",
                 appearanceSettings = settings,
                 probeResult = sampleProbe(),
                 isDebug = false,
-                initialTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onDismiss = {},
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                isSettingsOpen = true,
+                settingsSubScreen = SettingsSubScreen.ROOT,
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -444,7 +406,6 @@ class HomeScreenTest {
                 },
                 onSelectWallpaperBrightness = { b -> settings = settings.copy(wallpaperBrightness = b) },
                 onSelectWallpaperOverlayOpacity = { o -> settings = settings.copy(wallpaperOverlayOpacity = o) },
-                onEnterAmbientPreview = {},
                 onRequestDefaultHome = {},
                 onOpenHomeSettings = {},
                 onRefreshProbe = {},
@@ -499,11 +460,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = ambientController,
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -540,11 +496,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -604,11 +555,6 @@ class HomeScreenTest {
                 isDebug = false,
                 motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
                 ambientController = AmbientStateController(),
-                isControlSheetOpen = false,
-                controlSheetTab = HomeControlTab.APPEARANCE,
-                openedFromFavoritesGuide = false,
-                onOpenControlSheet = { _, _ -> },
-                onCloseControlSheet = {},
                 onSelectSceneMode = {},
                 onSelectLightIntensity = {},
                 onSelectLightMotion = {},
@@ -659,5 +605,343 @@ class HomeScreenTest {
             "Expected FavApp1 to move down from index 0, got ${favorites.map { it.label }}",
             favorites.first().label != "FavApp1",
         )
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-420dpi")
+    fun `swipe up from favorite row and search bar opens drawer without triggering clicks`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val favs = (1..3).map { i ->
+            AppEntry(
+                appKey = AppKey("com.example.fav$i", "com.example.fav$i.Main", 0L),
+                label = "FavApp$i",
+                indexBucket = IndexBucketResolver.resolveBucket("FavApp$i"),
+                isFavorite = true,
+                favoriteOrder = i - 1,
+            )
+        }
+        var drawerOpenCalls = 0
+        var launchCalls = 0
+        var searchClickCalls = 0
+        var swipePx = 0f
+
+        composeRule.setContent {
+            swipePx = with(LocalDensity.current) { 200.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = favs,
+                allApps = favs,
+                onOpenDrawer = { drawerOpenCalls++ },
+                onLaunchApp = { _, _ -> launchCalls++ },
+                onOpenSearch = { searchClickCalls++ },
+            )
+        }
+
+        // Swipe up starting on favorite row (combinedClickable)
+        composeRule.onNodeWithText("FavApp1").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, drawerOpenCalls)
+        assertEquals(0, launchCalls)
+
+        // Swipe up starting on search entry bar (clickable)
+        composeRule.onNodeWithText("アプリをさがす").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(2, drawerOpenCalls)
+        assertEquals(0, searchClickCalls)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-420dpi")
+    fun `swipe down from clock respects all three SwipeDownAction settings`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        var action by mutableStateOf(SwipeDownAction.NEXT_STEP_DETAIL)
+        var detailOpened = 0
+        var searchOpened = 0
+        var swipePx = 0f
+
+        composeRule.setContent {
+            swipePx = with(LocalDensity.current) { 220.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                contextSettings = ContextSettings(swipeDownAction = action),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                onOpenNextStepDetail = { detailOpened++ },
+                onOpenSearch = { searchOpened++ },
+            )
+        }
+
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            swipeDown(startY = top + 4f, endY = top + 4f + swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, detailOpened)
+
+        composeRule.runOnIdle { action = SwipeDownAction.SEARCH }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            swipeDown(startY = top + 4f, endY = top + 4f + swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, searchOpened)
+
+        composeRule.runOnIdle { action = SwipeDownAction.DISABLED }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            swipeDown(startY = top + 4f, endY = top + 4f + swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, detailOpened)
+        assertEquals(1, searchOpened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w800dp-h400dp-xxhdpi")
+    fun `landscape supports vertical swipes up to drawer and down to detail`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        var drawerOpened = 0
+        var detailOpened = 0
+        var swipePx = 0f
+
+        composeRule.setContent {
+            swipePx = with(LocalDensity.current) { 180.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                onOpenDrawer = { drawerOpened++ },
+                onOpenNextStepDetail = { detailOpened++ },
+            )
+        }
+
+        composeRule.onNodeWithText("アプリをさがす").performTouchInput {
+            swipeUp(startY = centerY, endY = centerY - swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, drawerOpened)
+
+        composeRule.onNodeWithText("08:00").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + swipePx, durationMillis = 120L)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, detailOpened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun `cancelled swipe does not commit and multitouch preserves primary pointer swipe`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        var drawerOpened = 0
+        var swipePx = 0f
+
+        composeRule.setContent {
+            swipePx = with(LocalDensity.current) { 200.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                onOpenDrawer = { drawerOpened++ },
+            )
+        }
+
+        // Mid-drag cancel must NOT commit
+        composeRule.onRoot().performTouchInput {
+            val start = Offset(width * 0.45f, height * 0.65f)
+            down(0, start)
+            moveBy(0, Offset(0f, -swipePx))
+            cancel()
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, drawerOpened)
+
+        // Multitouch: secondary finger added and lifted while primary swipes up still commits cleanly
+        composeRule.onRoot().performTouchInput {
+            val start = Offset(width * 0.45f, height * 0.65f)
+            down(0, start)
+            down(1, Offset(width * 0.65f, height * 0.65f))
+            moveBy(0, Offset(0f, -swipePx))
+            up(1)
+            up(0)
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, drawerOpened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-420dpi")
+    fun `long press on favorite row opens action sheet without being hijacked by swipe`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val fav = AppEntry(
+            appKey = AppKey("com.example.fav1", "com.example.fav1.Main", 0L),
+            label = "FavApp1",
+            indexBucket = IndexBucketResolver.resolveBucket("FavApp1"),
+            isFavorite = true,
+            favoriteOrder = 0,
+        )
+        var longPressed: AppEntry? = null
+        var drawerOpened = 0
+
+        composeRule.setContent {
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = listOf(fav),
+                allApps = listOf(fav),
+                onOpenDrawer = { drawerOpened++ },
+                onLongPressApp = { longPressed = it },
+            )
+        }
+
+        composeRule.onNodeWithText("FavApp1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals(fav.appKey, longPressed?.appKey)
+        assertEquals(0, drawerOpened)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w390dp-h844dp-420dpi")
+    fun `reorder drag does not trigger home drawer swipe`() {
+        val settings = AppearanceSettings(sceneMode = SceneMode.MORNING)
+        val palette = ScenePaletteResolver.resolve(minuteOfDay = 480, settings = settings)
+        val favs = (1..3).map { i ->
+            AppEntry(
+                appKey = AppKey("com.example.fav$i", "com.example.fav$i.Main", 0L),
+                label = "FavApp$i",
+                indexBucket = IndexBucketResolver.resolveBucket("FavApp$i"),
+                isFavorite = true,
+                favoriteOrder = i - 1,
+            )
+        }
+        var drawerOpened = 0
+        var dragPx = 0f
+
+        composeRule.setContent {
+            dragPx = with(LocalDensity.current) { 180.dp.toPx() }
+            HomeScreen(
+                palette = palette,
+                formattedTime = "08:00",
+                formattedDate = "12月7日（月）",
+                appearanceSettings = settings,
+                probeResult = sampleProbe(),
+                isDebug = false,
+                motionEnvironment = MotionEnvironment(isAnimatorDisabled = true),
+                ambientController = AmbientStateController(),
+                onSelectSceneMode = {},
+                onSelectLightIntensity = {},
+                onSelectLightMotion = {},
+                onSelectBackgroundStyle = {},
+                onSelectAccentPreference = {},
+                onRequestDefaultHome = {},
+                onOpenHomeSettings = {},
+                onRefreshProbe = {},
+                onLaunchSampleApp = { _, _ -> },
+                onOpenSafeMode = {},
+                onTriggerTestCrash = {},
+                favoriteApps = favs,
+                allApps = favs,
+                isReorderMode = true,
+                onOpenDrawer = { drawerOpened++ },
+            )
+        }
+
+        composeRule.onNodeWithContentDescription("FavApp3をドラッグして移動").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -dragPx))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, drawerOpened)
     }
 }
